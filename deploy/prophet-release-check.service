@@ -1,0 +1,8 @@
+[Unit]
+Description=Prophet: fetch the release branch to see if a new release waits
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/deploy/release-check.sh
+Nice=10

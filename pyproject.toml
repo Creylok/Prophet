@@ -1,0 +1,66 @@
+[project]
+name = "prophet"
+version = "1.0.0"
+description = "Prophet: a goal-driven multi-agent system for local models"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+    "httpx>=0.28",
+    "websockets>=17.3",
+    "cryptography>=44",
+    "prophet-node",  # the SQL drivers and evidence format the core relies on
+]
+
+[project.scripts]
+prophet = "prophet.cli:main"
+
+[project.optional-dependencies]
+# Kept so `uv run --extra node prophet-node ...` in an old clone still works;
+# the node itself is the package in node/ (prophet-node).
+node = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "watchfiles>=1.0",
+]
+
+[tool.uv.workspace]
+members = ["node"]
+
+[tool.uv.sources]
+prophet-node = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prophet"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["prophet", "prophet_node"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+# Fixed SQL over table and column names that are checked (split_table) or quoted.
+"src/prophet/profile.py" = ["S608"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

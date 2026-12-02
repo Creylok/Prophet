@@ -1,0 +1,10 @@
+[Unit]
+Description=Prophet: look for a new release every hour
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

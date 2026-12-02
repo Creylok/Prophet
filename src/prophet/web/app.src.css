@@ -1,0 +1,365 @@
+/* Omniscient styles. Edit this file, then `make css` writes app.css. */
+@import "tailwindcss";
+@source "./index.html";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Geist (SIL OFL, see fonts/OFL.txt), served by Core itself: no external requests. */
+@font-face {
+  font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/static/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/static/fonts/geist-cyrillic-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/static/fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/static/fonts/geist-mono-cyrillic-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* One radius scale for the whole portal: chips 6, controls 10, cards 16, bubbles 20. */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px -4px rgb(0 0 0 / 0.06);
+  /* Graphite greys (owner's choice 2026-10-29): the zinc classes everywhere take
+     these values, so the dark theme is a graphite grey, not black, and its fields
+     a lighter graphite. A faint cool tint keeps it from looking brown. */
+  --color-zinc-50: oklch(98.5% 0.002 260);
+  --color-zinc-100: oklch(96.7% 0.003 260);
+  --color-zinc-200: oklch(92.2% 0.004 260);
+  --color-zinc-300: oklch(86.8% 0.005 260);
+  --color-zinc-400: oklch(70.8% 0.007 260);
+  --color-zinc-500: oklch(55.4% 0.008 260);
+  --color-zinc-600: oklch(44.6% 0.008 260);
+  --color-zinc-700: oklch(38.5% 0.008 260);
+  --color-zinc-800: oklch(31.5% 0.007 260);
+  --color-zinc-900: oklch(25.0% 0.006 260);
+  --color-zinc-950: oklch(20.5% 0.005 260);
+}
+
+@layer base {
+  html { color-scheme: light; font-feature-settings: "ss01", "cv11"; }
+  body { letter-spacing: -0.006em; }
+  html.dark { color-scheme: dark; }
+  summary::-webkit-details-marker { display: none; }
+  details[open] > summary > .fold-mark { transform: rotate(90deg); }
+}
+
+@layer components {
+  .nav {
+    @apply flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium whitespace-nowrap text-zinc-600
+      transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800
+      dark:hover:text-zinc-100;
+  }
+  .nav-on {
+    @apply bg-zinc-900/[0.06] text-zinc-950 dark:bg-white/[0.08] dark:text-white;
+  }
+  .nav-icon {
+    @apply size-4 shrink-0 fill-none stroke-current opacity-70;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .nav-on .nav-icon { @apply opacity-100; }
+  /* Group names in the menu; on a phone the menu is one scrolling row without them. */
+  .nav-group {
+    @apply hidden px-3 pt-4 pb-1 text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase md:block;
+  }
+  .nav-count { @apply ml-1 font-mono text-[11px] text-zinc-500 tabular-nums; }
+  /* New answers, finished tasks, goal news the owner has not seen yet. */
+  .nav-count-new {
+    @apply min-w-[18px] rounded-full bg-zinc-700 px-1.5 text-center font-sans font-semibold leading-[18px] text-white
+      dark:bg-zinc-200 dark:text-zinc-900;
+  }
+  /* Something waits for the owner where there is no count: a plugin's new version. */
+  .nav-dot { @apply ml-1 size-2 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400; }
+  /* Update by Nodes: a machine runs an older node; a click updates them all. */
+  .nav-update {
+    @apply ml-1 cursor-pointer rounded-full border border-amber-300 px-2 text-[11px] font-medium leading-[18px] text-amber-700
+      hover:bg-amber-50 dark:border-amber-900 dark:text-amber-400 dark:hover:bg-amber-950;
+  }
+  .new-tag { @apply rounded-full bg-zinc-700 px-1.5 font-sans text-[10px] font-semibold leading-4 tracking-wide text-white uppercase dark:bg-zinc-200 dark:text-zinc-900; }
+  /* Drag to reorder (sortable() in index.html): a finger drags instead of scrolling. */
+  .sort-item { @apply touch-none select-none [-webkit-touch-callout:none]; }
+  .sort-drag { @apply cursor-grabbing opacity-60 ring-2 ring-blue-600; }
+  /* The project's agents beside its chat: a tab on the left edge and the panel it slides out. */
+  .agents-tab {
+    @apply absolute top-5 left-0 z-20 flex flex-col items-center gap-2 rounded-r-xl border border-l-0 border-zinc-200 bg-white/90
+      px-1.5 py-3 text-zinc-600 shadow-card backdrop-blur transition-colors hover:text-blue-600 dark:border-zinc-700
+      dark:bg-zinc-900/90 dark:text-zinc-400 dark:hover:text-blue-400;
+  }
+  .agents-count {
+    @apply min-w-[18px] rounded-full bg-zinc-200 px-1 text-center font-sans text-[11px] font-semibold leading-[18px] text-zinc-700
+      tabular-nums dark:bg-zinc-700 dark:text-zinc-200;
+  }
+  .agents-count-ask { @apply bg-violet-600 text-white dark:bg-violet-400 dark:text-zinc-900; }
+  .agents-panel {
+    @apply absolute inset-y-0 left-0 z-30 flex w-80 max-w-[88%] -translate-x-full flex-col border-r border-zinc-200 bg-white
+      opacity-0 shadow-xl transition-[translate,opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .agents-panel-open { @apply translate-x-0 opacity-100; }
+  .agent-pcard {
+    @apply flex cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 transition-colors
+      hover:border-zinc-300 hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800
+      dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/60;
+  }
+  .agent-pcard-idle { @apply border-dashed; }
+  .agent-play {
+    @apply grid size-7 shrink-0 place-items-center rounded-full border border-zinc-300 bg-white text-blue-600 transition-colors
+      hover:border-blue-600 hover:bg-blue-600 hover:text-white disabled:cursor-not-allowed disabled:text-zinc-300
+      disabled:hover:border-zinc-300 disabled:hover:bg-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-400
+      dark:hover:bg-blue-600 dark:hover:text-white dark:disabled:text-zinc-600 dark:disabled:hover:border-zinc-700 dark:disabled:hover:bg-zinc-900;
+  }
+  .agent-play svg { @apply size-3 translate-x-px; }
+  /* The agent the owner came to see (focusAgent) lights up for a moment. */
+  .agent-focus { animation: agent-focus 1.8s ease-out; }
+  .nav-count-ask {
+    @apply min-w-[18px] rounded-full bg-violet-600 px-1.5 text-center font-sans font-semibold leading-[18px] text-white
+      dark:bg-violet-400 dark:text-zinc-900;
+  }
+
+  /* Prophet's question (questionCard): a thin violet-to-blue edge, a soft glow. */
+  .ask-card {
+    @apply rounded-[17px] bg-gradient-to-br from-violet-500/70 via-violet-400/25 to-blue-500/60 p-px
+      shadow-[0_8px_32px_-12px_rgb(124_58_237/0.35)] dark:from-violet-400/70 dark:via-violet-400/15 dark:to-blue-500/50
+      dark:shadow-[0_0_48px_-16px_rgb(167_139_250/0.45)];
+  }
+  .ask-option {
+    @apply flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-left transition-colors
+      hover:border-violet-400 hover:bg-violet-50 disabled:cursor-default disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800
+      dark:hover:border-violet-400/60 dark:hover:bg-violet-400/10;
+  }
+  .ask-option-n {
+    @apply grid size-7 shrink-0 place-items-center rounded-lg bg-white font-mono text-xs font-semibold text-zinc-600 ring-1 ring-zinc-200
+      transition-colors group-hover:bg-violet-600 group-hover:text-white group-hover:ring-violet-600 dark:bg-zinc-900 dark:text-zinc-300
+      dark:ring-zinc-700;
+  }
+  /* A folded question: one line above the chat field. */
+  .ask-strip {
+    @apply flex w-full cursor-pointer items-center gap-3 rounded-xl border border-violet-300 bg-violet-50/80 py-2 pr-2 pl-3 text-left
+      backdrop-blur hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-400/10 dark:hover:bg-violet-400/15;
+  }
+  /* The chat field while it answers Prophet's question. */
+  .chat-answering {
+    @apply border-violet-400! ring-4! ring-violet-500/10! dark:border-violet-400/60! dark:ring-violet-400/15!;
+  }
+  /* The model of the chat, under the chat field (drawChatModel). */
+  .chat-model-btn {
+    @apply inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs text-zinc-500 transition-colors
+      hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+  }
+  .chat-model-on { @apply bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100; }
+  .chat-model-menu {
+    @apply absolute right-0 bottom-8 z-30 max-h-[60vh] w-72 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1
+      text-zinc-900 shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100;
+  }
+  .chat-model-item {
+    @apply flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800;
+  }
+  .chat-note { @apply text-sm text-violet-700 transition-opacity duration-300 empty:hidden dark:text-violet-300; }
+  .chat-note-gone { @apply opacity-0; }
+  .ask-card .more-toggle { @apply text-violet-700 dark:text-violet-300; }
+
+  .page-head {
+    @apply flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-zinc-200 bg-white px-4 py-4
+      md:px-8 dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .page-title { @apply text-xl font-semibold tracking-[-0.02em]; }
+  .section-title { @apply text-sm font-semibold; }
+  .panel {
+    @apply rounded-2xl border border-zinc-200/80 bg-white shadow-card dark:border-zinc-800 dark:bg-zinc-900
+      dark:shadow-none;
+  }
+  .label { @apply text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase; }
+  .hint { @apply text-sm text-zinc-500; }
+  .code { @apply rounded-md bg-zinc-100 px-1 py-0.5 font-mono text-[0.85em] dark:bg-zinc-800; }
+  .chip { @apply rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[12px] text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300; }
+  .pre {
+    @apply max-h-[28rem] overflow-auto rounded-xl border border-zinc-200/70 bg-zinc-50 p-3.5 font-mono text-[12px] leading-relaxed
+      break-words whitespace-pre-wrap text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300;
+  }
+
+  /* Every one-line control is 40 px high, so fields and buttons in a row line up. */
+  .input {
+    @apply block h-10 w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 shadow-xs
+      transition-shadow
+      placeholder:text-zinc-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none
+      dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:focus:border-blue-500 dark:focus:ring-blue-500/20;
+  }
+
+  textarea.input { @apply h-auto py-2.5; }
+  .btn {
+    @apply inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-0
+      transition-colors
+      text-sm font-medium text-zinc-800 shadow-xs hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-zinc-900/20
+      focus-visible:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200
+      dark:hover:bg-zinc-800;
+  }
+  /* The one accent colour: main actions and focus. */
+  .btn-primary {
+    @apply border-blue-600 bg-blue-600 text-white hover:border-blue-700 hover:bg-blue-700 focus-visible:ring-blue-600/30
+      dark:border-blue-600 dark:bg-blue-600 dark:text-white dark:hover:border-blue-500 dark:hover:bg-blue-500;
+  }
+  .btn-danger { @apply text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-400/10; }
+  .btn-ghost { @apply border-transparent bg-transparent shadow-none; }
+  .btn-sm { @apply h-8 rounded-md px-2.5 py-0 text-[13px]; }
+
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset; }
+
+  .table { @apply w-full text-sm; }
+  .table th {
+    @apply border-b border-zinc-200 px-5 py-2.5 text-left text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase
+      dark:border-zinc-800;
+  }
+  .table td { @apply border-b border-zinc-100 px-5 py-3 align-middle dark:border-zinc-800/70; }
+  .table tr:last-child td { @apply border-b-0; }
+
+  /* A form in a modal (<dialog>): forms that create something open here. */
+  .modal {
+    @apply m-auto w-[min(32rem,calc(100vw-2rem))] overflow-visible rounded-2xl border border-zinc-200 bg-white p-0
+      text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100;
+  }
+  .modal-wide { @apply w-[min(44rem,calc(100vw-2rem))]; }
+  .modal::backdrop { background: rgb(9 9 11 / 0.45); backdrop-filter: blur(2px); }
+  .modal[open] { animation: modal-in 0.14s ease-out; }
+  .modal-body { @apply space-y-4 p-6; }
+  .modal-head { @apply flex items-start justify-between gap-4; }
+  .modal-x {
+    @apply -mt-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900
+      dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+  }
+  .modal-foot { @apply flex flex-wrap items-center justify-end gap-2 pt-2; }
+  /* A tall modal scrolls inside; its buttons stay in view at the bottom. */
+  .modal-tall { @apply max-h-[calc(100dvh-2rem)] overflow-y-auto; }
+  .modal-tall .modal-foot {
+    @apply sticky -bottom-6 -mx-6 -mb-6 rounded-b-2xl border-t border-zinc-200 bg-white px-6 py-4 dark:border-zinc-800 dark:bg-zinc-900;
+  }
+
+  /* A figure on Live: label, number, a line under it. */
+  .stat {
+    @apply rounded-2xl border border-zinc-200/80 bg-white px-4 py-3 shadow-card dark:border-zinc-800 dark:bg-zinc-900
+      dark:shadow-none;
+  }
+  .stat-value { @apply mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums; }
+
+  /* A row in a list (tasks, projects): the open one lifts like a card. */
+  .task-row {
+    @apply flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white
+      dark:hover:bg-zinc-900;
+  }
+  /* Show more / Show less under cut text. */
+  .more-toggle { @apply mt-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400; }
+  /* The "⋯" button of a row and its small menu. */
+  .kebab {
+    @apply grid size-7 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700
+      aria-expanded:bg-zinc-200/70 aria-expanded:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200
+      dark:aria-expanded:bg-zinc-800 dark:aria-expanded:text-zinc-200;
+  }
+  .menu {
+    @apply absolute top-8 right-0 z-30 min-w-36 rounded-xl border border-zinc-200 bg-white p-1 shadow-lg
+      dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .menu-item {
+    @apply block w-full rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200
+      dark:hover:bg-zinc-800;
+  }
+  .task-row-on { @apply bg-white shadow-card ring-1 ring-zinc-200/80 dark:bg-zinc-900 dark:shadow-none dark:ring-zinc-800; }
+
+  /* Model text drawn by md() in index.html. */
+  .md { @apply space-y-3 text-[15px] leading-7 break-words; }
+  .md-sm { @apply text-sm leading-6; }
+  .md p { @apply whitespace-pre-line; }
+  .md h5 { @apply pt-2 text-sm font-semibold; }
+  .md ul { @apply list-disc space-y-1 pl-5 marker:text-zinc-400; }
+  .md ol { @apply list-decimal space-y-1 pl-5 marker:text-zinc-500; }
+  .md-table-box, .md-code-box { @apply relative; }
+  .md-code { @apply pr-11; }
+  .md-copy {
+    @apply absolute top-2 right-2 inline-flex size-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-500
+      shadow-xs hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-blue-600
+      dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100;
+  }
+  .md-copied { @apply text-emerald-600 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-400; }
+  .md-csv {
+    @apply absolute top-[7px] right-2 inline-flex h-6 items-center justify-center rounded-md border border-zinc-200 bg-white px-1.5 font-mono text-[11px] leading-none font-medium text-zinc-500
+      shadow-xs hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-blue-600
+      dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100;
+  }
+  .md-table th:last-child { @apply pr-14; }
+  .md-table { @apply overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800; }
+  .md-table table { @apply w-full text-[13px] leading-5; }
+  .md-table th {
+    @apply bg-zinc-50 px-3 py-2 text-left font-medium whitespace-nowrap text-zinc-500 dark:bg-zinc-800/50;
+  }
+  .md-table td { @apply border-t border-zinc-200 px-3 py-2 font-mono tabular-nums dark:border-zinc-800; }
+  .md-callout { @apply space-y-2 rounded-xl px-4 py-3; }
+  .md-callout-title { @apply text-xs font-semibold tracking-[0.04em] uppercase; }
+  .md-ok { @apply bg-emerald-50 dark:bg-emerald-400/10; }
+  .md-ok .md-callout-title { @apply text-emerald-700 dark:text-emerald-400; }
+  .md-warn { @apply bg-amber-50 dark:bg-amber-400/10; }
+  .md-warn .md-callout-title { @apply text-amber-700 dark:text-amber-300; }
+
+  .switch {
+    @apply relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full bg-zinc-300 transition-colors
+      dark:bg-zinc-700;
+  }
+  .switch-on { @apply bg-emerald-600 dark:bg-emerald-500; }
+  .switch-knob { @apply inline-block size-4 translate-x-0.5 rounded-full bg-white shadow transition-transform; }
+  .switch-on .switch-knob { @apply translate-x-[18px]; }
+
+  /* A few choices side by side, one picked (an agent's mode, a tool's mode). */
+  .seg {
+    @apply inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-800;
+  }
+  .seg-btn {
+    @apply cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap text-zinc-500 hover:text-zinc-900
+      dark:text-zinc-400 dark:hover:text-zinc-100;
+  }
+  .seg-on {
+    @apply bg-white text-zinc-900 shadow-xs ring-1 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-100 dark:ring-zinc-700;
+  }
+}
+
+/* Live: a link that is working right now runs as a dashed line. */
+.flow { stroke-dasharray: 6 5; animation: flow 0.7s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -11; } }
+@keyframes agent-focus { 0%, 40% { box-shadow: 0 0 0 2px var(--color-blue-600), 0 0 0 6px color-mix(in oklab, var(--color-blue-600) 18%, transparent); } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .flow, .modal[open], .agent-focus { animation: none; } .agents-panel { transition: none; } }
+
+/* A task printed as PDF: only the print view, always light. */
+#print { display: none; }
+@media print {
+  @page { margin: 16mm 14mm; }
+  body.printing { background: white; }
+  body.printing > :not(#print) { display: none !important; }
+  body.printing #print { display: block; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #print .md h2, #print .md h3 { break-after: avoid; }
+  #print .md-csv, #print .md-copy { display: none; }
+  #print .md-table th:last-child { padding-right: 0.75rem; }
+  #print .md-callout, #print .md-table, #print tr { break-inside: avoid; }
+}
+
+@keyframes ask-ping { 0% { transform: scale(1); opacity: 0.7; } 80%, 100% { transform: scale(2.4); opacity: 0; } }
+.ask-ping { animation: ask-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .ask-ping { animation: none; } }
+
+/* On a phone (owner, 2026-11-19): iPhone Safari zooms the page in when a field under 16px
+   gets the focus and stays zoomed, so the page looks wider than the screen. Touch screens
+   get 16px fields. */
+@media (pointer: coarse) { input, textarea, select { font-size: 16px; } }

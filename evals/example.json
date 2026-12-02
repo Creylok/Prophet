@@ -1,0 +1,26 @@
+{
+  "name": "Example: simple questions about calls",
+  "notes": "Calls: table telephony.calls. Start of a call: start_time. The customer is the column customer, for example acme. The number calls come from is the column caller. Count a call's day as toDate(start_time).",
+  "answers": [
+    {"if": "period|dates|which days", "answer": "1 to 7 March 2026."}
+  ],
+  "questions": [
+    {
+      "question": "How many calls did acme have on 3 March 2026?",
+      "sql": "SELECT count() FROM telephony.calls WHERE customer = 'acme' AND toDate(start_time) = '2026-03-03'"
+    },
+    {
+      "question": "How many different caller numbers did acme have on 3 March 2026?",
+      "sql": "SELECT uniqExact(caller) FROM telephony.calls WHERE customer = 'acme' AND toDate(start_time) = '2026-03-03'"
+    },
+    {
+      "question": "What share of acme's calls from 1 to 7 March 2026 were answered, in per cent?",
+      "sql": "SELECT round(100 * countIf(answered) / count(), 1) FROM telephony.calls WHERE customer = 'acme' AND toDate(start_time) BETWEEN '2026-03-01' AND '2026-03-07'",
+      "tolerance": 0.5
+    },
+    {
+      "question": "Why did acme's answered share drop on 5 March 2026?",
+      "task": true
+    }
+  ]
+}

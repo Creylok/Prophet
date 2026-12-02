@@ -1,0 +1,32 @@
+[project]
+name = "prophet-node"
+version = "1.0.0"
+description = "prophet-node: lends a machine's tools (MCP servers, SQL sources, files) to a Prophet core"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+# Only what the node needs: a machine that runs it gets no core code.
+dependencies = [
+    "httpx>=0.28",
+    "websockets>=17.3",
+    "psycopg[binary]>=3.2",
+    "mcp>=2.3,<3",
+    "psutil>=6",
+    "pypdf>=5",  # text of PDF files in granted folders
+    "pillow>=11",  # pictures in granted folders, made small for a model (images.py)
+    "pymssql>=2.3",  # MS SQL Server sources (FreeTDS is inside the wheel)
+    # Sources that are a folder of CSV, Excel, Parquet and JSON files (filesql.py);
+    # DuckDB has no wheel for 32-bit ARM, where the core alone may run.
+    "duckdb>=1.1; platform_machine != 'armv7l' and platform_machine != 'armv6l'",
+    "openpyxl>=3.1",  # .xlsx sheets: as tables of a files source, and as text
+]
+
+[project.scripts]
+prophet-node = "prophet_node.daemon:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prophet_node"]

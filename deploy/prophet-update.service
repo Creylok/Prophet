@@ -1,0 +1,6 @@
+[Unit]
+Description=Prophet: the owner's Update button (deploy/upgrade.sh)
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/deploy/upgrade.sh

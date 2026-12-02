@@ -1,0 +1,13 @@
+[Unit]
+Description=Prophet nightly database backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+EnvironmentFile=%h/.config/prophet/env
+ExecStart=@REPO@/.venv/bin/prophet backup --out %h/prophet-backups --keep 14
+# Stay out of the core's way.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M

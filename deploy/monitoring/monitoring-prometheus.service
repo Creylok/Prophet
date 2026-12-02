@@ -1,0 +1,18 @@
+[Unit]
+Description=Prometheus: history of the load of every machine (deploy/monitoring)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/share/monitoring/opt/prometheus/prometheus \
+  --config.file=%h/.config/monitoring/prometheus.yml \
+  --storage.tsdb.path=%h/.local/share/monitoring/prometheus \
+  --storage.tsdb.retention.time=90d \
+  --web.listen-address=127.0.0.1:9090
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+Nice=5
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target

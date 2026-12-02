@@ -1,0 +1,11 @@
+[Unit]
+Description=Prophet database backup every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=10min
+# If the server was off at 03:30, back up soon after it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

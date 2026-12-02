@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: prophet
+    folder: Prophet
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: $MONITORING_DASHBOARDS  # deploy/monitoring/grafana/dashboards, set by the unit

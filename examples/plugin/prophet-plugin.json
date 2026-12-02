@@ -1,0 +1,19 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "0.1.0",
+  "api_version": 1,
+  "description": "An example: a button by the message field and a section in Settings.",
+  "scopes": ["chat"],
+  "script": "/omniscient.js",
+  "connect": "/prophet/connect",
+  "server": "http://127.0.0.1:8790",
+  "run": {"command": "python3", "args": ["examples/plugin/server.py"]},
+  "settings": {
+    "type": "object",
+    "properties": {
+      "greeting": {"type": "string", "title": "Greeting", "default": "Hello, Prophet!", "maxLength": 200},
+      "send_at_once": {"type": "boolean", "title": "Send at once", "description": "Send the greeting instead of putting it into the field.", "default": false}
+    }
+  }
+}

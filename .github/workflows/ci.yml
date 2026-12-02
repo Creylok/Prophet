@@ -1,0 +1,113 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One run at a time per pull request: a new push cancels the old run.
+# Runs on main all finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    # GitHub's own runners: a pull request from a fork runs there too, and
+    # nothing in this job has a secret.
+    runs-on: ubuntu-latest
+    # The full run takes about 15 minutes.
+    timeout-minutes: 30
+    # The service containers keep UTC; tests compare Python's date.today()
+    # with Postgres' current_date, so the job must keep UTC too.
+    env:
+      TZ: UTC
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-retries 30
+      pgbouncer:
+        # PgBouncer 1.26.1 (the image tested with), in front of the postgres service.
+        image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+        env:
+          DB_HOST: postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          AUTH_TYPE: scram-sha-256
+          AUTH_USER: postgres
+          POOL_MODE: transaction
+          MAX_PREPARED_STATEMENTS: "0"
+          LISTEN_PORT: "6432"
+        ports:
+          - 6432
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_PASSWORD: admin
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 8123
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping"
+          --health-interval 2s
+          --health-retries 30
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Prophet-test1
+        ports:
+          - 1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Prophet-test1 -Q 'SELECT 1'"
+          --health-interval 3s
+          --health-retries 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make lint
+      # The runner's own pg_dump is newer than the Postgres service (16); a newer
+      # pg_dump writes settings (transaction_timeout) that 16 cannot restore.
+      # Node commands run in bubblewrap; Ubuntu 24.04 keeps user namespaces
+      # from it unless AppArmor allows them.
+      - name: PostgreSQL 16 client tools and bubblewrap
+        run: |
+          sudo apt-get install -y -qq postgresql-common bubblewrap
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: check PostgreSQL 16 client tools and bubblewrap
+        run: |
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          bwrap --ro-bind / / --unshare-net true
+      - name: tests (backup tests must not be skipped)
+        env:
+          PROPHET_TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
+          PROPHET_TEST_CLICKHOUSE_URL: http://default:admin@localhost:${{ job.services.clickhouse.ports['8123'] }}/
+          PROPHET_TEST_PGBOUNCER_URL: postgresql://localhost:${{ job.services.pgbouncer.ports['6432'] }}
+          PROPHET_TEST_MSSQL_URL: mssql://sa:Prophet-test1@localhost:${{ job.services.mssql.ports['1433'] }}/master
+        run: |
+          set -o pipefail
+          pg_dump --version
+          uv run pytest -rs | tee pytest.log
+          ! grep -q "SKIPPED" pytest.log
+      - run: bash -n deploy/*.sh deploy/hooks/post-merge
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: app.css matches index.html (run `make css` if this fails)
+        run: make css && git diff --exit-code src/prophet/web/app.css
+      - name: soul.js matches src/prophet/web/soul/ and its tests pass (run `make soul` if this fails)
+        run: make soul && git diff --exit-code src/prophet/web/soul.js

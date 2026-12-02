@@ -1,0 +1,15 @@
+[Unit]
+Description=Prophet core and Omniscient
+After=network-online.target
+
+[Service]
+WorkingDirectory=@REPO@
+EnvironmentFile=%h/.config/prophet/env
+ExecStart=@REPO@/.venv/bin/prophet serve
+Restart=on-failure
+RestartSec=3
+# PROPHET_MEMORY_MAX in ~/.config/prophet/env (deploy/setup.sh sizes it by RAM).
+MemoryMax=@MEMORY_MAX@
+
+[Install]
+WantedBy=default.target

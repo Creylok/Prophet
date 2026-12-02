@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Installed on the server by deploy/setup.sh (core.hooksPath). `git pull` deploys.
+[ -f ~/.config/prophet/env ] || exit 0
+exec "$(git rev-parse --show-toplevel)/deploy/update.sh"

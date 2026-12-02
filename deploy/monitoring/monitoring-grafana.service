@@ -1,0 +1,27 @@
+[Unit]
+Description=Grafana: dashboards of the machines (deploy/monitoring)
+After=network-online.target monitoring-prometheus.service
+
+[Service]
+WorkingDirectory=%h/.local/share/monitoring/opt/grafana
+EnvironmentFile=%h/.config/monitoring/grafana.env
+Environment=GF_PATHS_DATA=%h/.local/share/monitoring/grafana
+Environment=GF_PATHS_LOGS=%h/.local/share/monitoring/grafana/log
+Environment=GF_PATHS_PLUGINS=%h/.local/share/monitoring/grafana/plugins
+Environment=GF_PATHS_PROVISIONING=@REPO@/deploy/monitoring/grafana/provisioning
+Environment=MONITORING_DASHBOARDS=@REPO@/deploy/monitoring/grafana/dashboards
+Environment=GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=@REPO@/deploy/monitoring/grafana/dashboards/machines.json
+Environment=GF_SERVER_HTTP_PORT=3000
+Environment=GF_USERS_ALLOW_SIGN_UP=false
+Environment=GF_ANALYTICS_REPORTING_ENABLED=false
+Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
+Environment=GF_PLUGINS_PLUGIN_ADMIN_ENABLED=false
+ExecStart=%h/.local/share/monitoring/opt/grafana/bin/grafana server \
+  --homepath=%h/.local/share/monitoring/opt/grafana
+Restart=on-failure
+RestartSec=5
+Nice=5
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

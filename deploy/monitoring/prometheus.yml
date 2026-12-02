@@ -1,0 +1,23 @@
+# Copied to ~/.config/monitoring/prometheus.yml by up.sh, with @HOME@ filled in.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  # Every Prophet node's load and the model servers, from the Prophet core.
+  - job_name: prophet
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: @HOME@/.config/prophet/telemetry.key
+    static_configs:
+      - targets: ["127.0.0.1:8770"]
+
+  # Everything else: one file per thing in ~/.config/monitoring/targets/*.yml,
+  # read again when it changes (no restart). For example home.yml for a
+  # node_exporter on the Prophet Home machine:
+  #   - targets: ["192.168.1.20:9100"]
+  #     labels: {machine: home}
+  - job_name: targets
+    file_sd_configs:
+      - files: ["@HOME@/.config/monitoring/targets/*.yml"]
