@@ -102,11 +102,13 @@ number, and a tag `v<version>` on the commit. Versions follow SemVer:
 1. In a PR: raise the version in both files and rename `## Unreleased` in
    the CHANGELOG to it (add Migrations and After updating lines, and a new
    empty `## Unreleased` above). `make ci` checks they agree.
-2. After the merge, with CI green on `main`:
-   ```
-   git tag v1.1.0 && git push origin v1.1.0
-   git push origin v1.1.0:release
-   ```
+2. After the merge, with CI green on `main`: on GitHub, Releases, **Draft a
+   new release**, tag `v1.1.0` (the version) on `main`, the CHANGELOG
+   section as its notes, **Publish**. The `release` workflow checks that the
+   tag is the version in both files, is on `main` and is newer than
+   `release`, then moves the `release` branch to it. A pre-release does
+   not move it. By hand, the same is
+   `git tag v1.1.0 && git push origin v1.1.0 && git push origin v1.1.0:release`.
 3. On the server: Settings, Version shows the new release within an hour
    (the `prophet-release-check` timer fetches the `release` branch; the core
    itself never goes out) with its CHANGELOG, and **Update to …** takes it.
