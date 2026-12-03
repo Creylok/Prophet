@@ -162,9 +162,19 @@ Each setting:
    - Exit cleanly on SIGTERM within 5 seconds.
    - Exit with a non-zero code on a fatal error: the node restarts the server
      with backoff.
-8. **Bind address.** Bind to `127.0.0.1` by default. Bind to the LAN only
-   when the owner sets it, for example for a tablet. Never expose the server
-   to the internet.
+8. **Bind address.** Bind to `127.0.0.1` and put that address in the
+   manifest's `server`. Omniscient then reaches the server through the core and
+   the node that runs it (`prophet.plugin.fetch`), from any browser where
+   Omniscient opens, with no port or tunnel. Never expose the server to the
+   internet.
+   - Such a request comes from the node, on the same machine, with the core's
+     address (`PROPHET_URL`) as its `Origin`, so the CORS allowlist above
+     already lets it in.
+   - The node passes it on only to a plugin it runs, only at a loopback
+     address, at most 4 MB each way, and waits at most 50 seconds for the answer.
+   - The body passes the core and the node in transit only: they never keep or
+     log it. Secrets the owner types into the plugin's panel (a sign-in code)
+     still end on the plugin's server only.
 9. **Microphone pages.** The browser allows the microphone only on `https`
    or `localhost`. Over plain LAN HTTP a tablet gets no microphone, and that
    is expected for now.
@@ -210,9 +220,16 @@ is the clone unless the config gives one. Pin releases with git tags.
 - **Self-contained.** It is one ES module. Do not `import` other files from
   the plugin's server and do not load remote code: only the approved file is
   checked by its SHA-256. Bundle everything into this one file, at most 2 MB.
+- **Your server.** Call the plugin's own server with
+  `prophet.plugin.fetch(path, init)`, which takes what `window.fetch` takes
+  and returns its `Response`. For a server at `127.0.0.1` it goes through the
+  core and the node that runs it (section 3, item 8); for any other address it
+  calls `prophet.plugin.address + path` directly. Do not fetch
+  `prophet.plugin.address` yourself: the owner's browser is often on another
+  machine than the node.
 - **Big assets.** Fetch big assets (a Vosk model, sounds) from the plugin's
-  own server at run time, using `prophet.plugin.address` as the base. It is
-  `null` when the manifest has no `server`.
+  own server at run time with `prophet.plugin.fetch`. `prophet.plugin.address`
+  is `null` when the manifest has no `server`.
 - **No throwing.** `activate` must not throw. If it does, Settings → Plugins
   shows "failed to start" and none of the plugin's UI appears. Catch your own
   errors.
@@ -232,7 +249,8 @@ The API, version 1:
 | Call | Does |
 |---|---|
 | `prophet.version` | `1` |
-| `prophet.plugin` | `{name, version, address}` of this plugin; `address` is its server, or `null` |
+| `prophet.plugin` | `{name, version, address, fetch}` of this plugin; `address` is its server, or `null` |
+| `prophet.plugin.fetch(path, init)` | A request to the plugin's own server, as `window.fetch` takes it; `path` starts with `/`. Through the core and its node when the server listens on `127.0.0.1`. |
 | `prophet.ui.composerButton({icon, title, label, onClick})` | A button by the message field. Returns `{button, remove}`. |
 | `prophet.ui.page({id, title, icon, render})` | A page in the left menu under Plugins. `id` uses the same rule as the manifest id. `render(body)` runs the first time the page opens. Returns `{section, body, open, remove}`. |
 | `prophet.ui.settingsSection({title, render})` | A section in Settings below Plugins. Returns `{section, body, remove}`. |
