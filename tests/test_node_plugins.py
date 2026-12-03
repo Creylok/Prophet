@@ -251,3 +251,100 @@ def test_the_node_stops_its_plugins_on_sigterm(tmp_path, monkeypatch):
 
     asyncio.run(scenario())
     assert closed == [True]
+
+
+def echo_server(port):
+    """A plugin server on 127.0.0.1 that answers with what it got."""
+    code = f"""
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def answer(self):
+        size = int(self.headers.get("content-length") or 0)
+        body = self.rfile.read(size).decode()
+        out = json.dumps({{"method": self.command, "path": self.path, "body": body,
+            "origin": self.headers.get("origin"), "type": self.headers.get("content-type")}})
+        self.send_response(201)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(out.encode())
+    do_GET = do_POST = do_PUT = answer
+    def log_message(self, *a): pass
+HTTPServer(("127.0.0.1", {port}), H).serve_forever()
+"""
+    return {"command": sys.executable, "args": ["-c", code]}
+
+
+def free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_omniscient_reaches_a_plugin_server_through_the_core_and_its_node(
+    live,  # noqa: F811
+    tmp_path,
+    database_url,
+):
+    core = live(FakeOllama())
+    port = free_port()
+    man = {"id": "hello", "name": "Hello", "version": "0.1.0", "api_version": 1, "scopes": []}
+    with psycopg.connect(database_url) as conn:
+        conn.execute(
+            "INSERT INTO plugins (name, manifest, base_url) VALUES ('hello', %s, %s)",
+            (json.dumps(man), f"http://127.0.0.1:{port}"),
+        )
+    # Nothing runs it yet: the core says so instead of waiting.
+    r = core.http.get("/api/plugins/hello/http/status")
+    assert r.status_code == 409 and "no node" in r.json()["detail"]
+
+    config, _ = enroll(core, tmp_path)
+    config["plugins"] = {"hello": echo_server(port)}
+    core.start_node(config)
+    assert wait_until(lambda: hosts(core) == [{"node": "mac", "running": True}])
+
+    def ask():
+        try:
+            return core.http.post(
+                "/api/plugins/hello/http/login/code?step=2", json={"code": "12345"}
+            )
+        except Exception:  # noqa: BLE001
+            return None
+
+    assert wait_until(lambda: (r := ask()) is not None and r.status_code == 201)
+    got = ask().json()
+    assert got["method"] == "POST"
+    assert got["path"] == "/login/code?step=2"
+    assert json.loads(got["body"]) == {"code": "12345"}
+    assert got["origin"] == config["core"].rstrip("/")  # what the plugin allows by CORS
+    assert got["type"] == "application/json"
+
+    # Only plugins the owner has on, and only at the node's own address.
+    assert core.http.get("/api/plugins/nope/http/x").status_code == 409
+    with psycopg.connect(database_url) as conn:
+        conn.execute("UPDATE plugins SET base_url = 'https://example.com' WHERE name = 'hello'")
+    r = core.http.get("/api/plugins/hello/http/x")
+    assert r.status_code == 409 and "directly" in r.json()["detail"]
+
+
+def test_a_node_passes_on_only_to_its_own_loopback_address():
+    from prophet_node.daemon import loopback_url
+
+    assert (
+        loopback_url("http://127.0.0.1:8792", "/status?x=1") == "http://127.0.0.1:8792/status?x=1"
+    )
+    assert loopback_url("http://localhost:8792/", "/a") == "http://localhost:8792/a"
+    for address, path in [
+        ("http://192.168.0.5:8792", "/a"),
+        ("https://example.com", "/a"),
+        ("http://127.0.0.1:8792/sub", "/a"),
+        ("http://user@127.0.0.1:8792", "/a"),
+        ("http://127.0.0.1:8792", "a"),
+        ("http://127.0.0.1:8792", "//example.com/a"),
+        ("http://127.0.0.1:8792", "/a\r\nHost: x"),
+        (None, "/a"),
+    ]:
+        with pytest.raises(RuntimeError):
+            loopback_url(address, path)

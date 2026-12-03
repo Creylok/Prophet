@@ -53,6 +53,25 @@ from prophet_node.plugins import Plugins
 log = logging.getLogger("prophet_node")
 METRICS_EVERY = 5.0  # seconds between load reports to the core
 MAX_REPLY = 8 * 2**20  # bytes; the core accepts WebSocket messages up to 16 MiB
+PLUGIN_BODY_MAX = 4 * 2**20  # bytes each way between Omniscient and a plugin's server
+PLUGIN_HTTP_TIMEOUT = 50.0  # seconds; the core waits a little longer
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def loopback_url(address, path) -> str:
+    """A plugin's address on this machine (http://127.0.0.1:<port>) and a path on it."""
+    parts = httpx.URL(address) if isinstance(address, str) else None
+    if parts is None or parts.scheme not in ("http", "https") or parts.host not in LOOPBACK:
+        raise RuntimeError("a plugin's server is passed on only at a loopback address")
+    if parts.path not in ("", "/") or parts.query or parts.userinfo:
+        raise RuntimeError("the plugin's address is a scheme, a host and a port")
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+        raise RuntimeError("path: starts with one /")
+    if any(c in path for c in "#\\\r\n") or len(path) > 2000:
+        raise RuntimeError("path: no #, backslash or line breaks, up to 2000 characters")
+    return str(address).rstrip("/") + path
+
+
 NAME = re.compile(r"[^A-Za-z0-9_-]")
 SOURCE_KINDS = ("clickhouse", "postgres", "mssql", "files")  # the sources this node can query
 
@@ -267,6 +286,9 @@ class Node:
             # A file an acting MCP tool would attach (mail_send's `attachments`), from
             # that server's shared folder: on the owner's approval card, to look at first.
             "mcp_attachment": self._attachment,
+            # Omniscient's panel of a plugin this node runs, passed on to its server
+            # on this machine, so the browser needs no port or tunnel to it.
+            "plugin_http": self._plugin_http,
         }
         self._sources: dict[str, object] = {}  # connection digest -> ClickHouse or Postgres
         # Plugin servers: their env is the config's, plus GitHub access for uvx and
@@ -420,6 +442,46 @@ class Node:
             return await asyncio.to_thread(files.get, piece)
         except files.FileError as exc:
             raise RuntimeError(str(exc)) from None
+
+    async def _plugin_http(self, args: dict) -> dict:
+        """One request of Omniscient to a plugin's server on this machine.
+
+        Only a plugin this node runs, only at a loopback address, with the core's
+        address as the Origin (the one the plugin allows: its PROPHET_URL). The
+        body goes both ways as base64 and is never kept or logged."""
+        name = args.get("plugin")
+        if not isinstance(name, str) or not self.plugins.state().get(name, {}).get("running"):
+            raise RuntimeError(f"plugin {name!r} does not run on this node")
+        url = loopback_url(args.get("address"), args.get("path"))
+        method = str(args.get("method") or "GET").upper()
+        if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            raise RuntimeError(f"method {method} is not passed on")
+        try:
+            body = base64.b64decode(args.get("body") or "", validate=True)
+        except ValueError:
+            raise RuntimeError("body: base64") from None
+        if len(body) > PLUGIN_BODY_MAX:
+            raise RuntimeError(f"the body is over {PLUGIN_BODY_MAX // 2**20} MB")
+        headers = {"Origin": str(self.config.get("core", "")).rstrip("/")}
+        if isinstance(args.get("content_type"), str) and args["content_type"]:
+            headers["Content-Type"] = args["content_type"][:200]
+        async with httpx.AsyncClient(timeout=PLUGIN_HTTP_TIMEOUT, trust_env=False) as client:
+            try:
+                async with client.stream(method, url, headers=headers, content=body) as r:
+                    data = b""
+                    async for chunk in r.aiter_bytes():
+                        data += chunk
+                        if len(data) > PLUGIN_BODY_MAX:
+                            raise RuntimeError(
+                                f"the plugin's answer is over {PLUGIN_BODY_MAX // 2**20} MB"
+                            )
+            except httpx.HTTPError as exc:
+                raise RuntimeError(f"the plugin's server did not answer: {exc}") from None
+        return {
+            "status": r.status_code,
+            "content_type": r.headers.get("content-type", ""),
+            "body": base64.b64encode(data).decode(),
+        }
 
     async def _update(self, args: dict) -> dict:
         try:

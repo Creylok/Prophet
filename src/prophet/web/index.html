@@ -6216,13 +6216,22 @@ async function readPlugin(address) {
     ? await (await get(manifest.script, "script")).text() : null;
   return { address, manifest, script };
 }
+// A request to a plugin's server. One that listens only on its node's own address
+// (http://127.0.0.1:<port>) is passed on by the core and that node, so this browser
+// needs no port or tunnel to it; any other address is called directly.
+const pluginOnNode = address => { try { return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname); } catch { return false; } };
+function pluginFetch(name, address, path, init = {}) {
+  if (!String(path).startsWith("/")) throw new Error("plugin fetch: the path starts with /");
+  if (pluginOnNode(address)) return fetch(`/api/plugins/${encodeURIComponent(name)}/http${path}`, { cache: "no-store", ...init });
+  return fetch(address + path, init);
+}
 // Hand a new key to the plugin's connect address, or show it once.
-async function handKey(address, manifest, key, box) {
+async function handKey(name, address, manifest, key, box) {
   if (!key) return false;
   let handed = false;
   if (manifest.connect && address) {
     try {
-      const r = await fetch(address + manifest.connect, { method: "POST", headers: { "Content-Type": "application/json" },
+      const r = await pluginFetch(name, address, manifest.connect, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prophet: location.origin, key }) });
       handed = r.ok;
     } catch { /* show it instead */ }
@@ -6301,7 +6310,7 @@ async function loadPlugins(pushedList = null) {
           if (!confirm(`Make a new key for "${p.name}" and give it to its server? The old key stops working.`)) return;
           try {
             const done = await api(`/api/plugins/${p.id}/key`, { method: "POST" });
-            if (await handKey(done.plugin.base_url, done.plugin.manifest, done.key, el("div"))) alert(`${p.name} got its new key.`);
+            if (await handKey(done.plugin.name, done.plugin.base_url, done.plugin.manifest, done.key, el("div"))) alert(`${p.name} got its new key.`);
             else prompt(`${p.name}'s server did not take the key. Copy it now and give it to the plugin as PROPHET_KEY; it is not shown again.`, done.key);
           } catch (err) { alert(err.message); }
         }, "btn-sm") : null,
@@ -6401,7 +6410,7 @@ $("plugin-form").onsubmit = async (e) => {
       ? await api("/api/plugins", { method: "POST", body: JSON.stringify({ source: pluginStep.source, node: pluginStep.node, fingerprint: pluginStep.fingerprint, install_node: $("plugin-install").value }) })
       : await api(`/api/plugins/${pluginStep.plugin.id}/approve`, { method: "POST", body: JSON.stringify({ fingerprint: pluginStep.plugin.update.fingerprint }) });
     $("plugin-save").classList.add("hidden"); $("plugin-cancel").textContent = "Done";
-    if (done.key) await handKey(done.plugin.base_url, done.plugin.manifest, done.key, $("plugin-result"));
+    if (done.key) await handKey(done.plugin.name, done.plugin.base_url, done.plugin.manifest, done.key, $("plugin-result"));
     else closeModal("plugin-modal");
     refresh();
   } catch (err) { $("plugin-error").textContent = err.message; }
@@ -6446,7 +6455,10 @@ function pluginApi(p) {
   const mark = (node) => { node.dataset.plugin = name; owned.push(node); return node; };
   return Object.freeze({
     version: 1,
-    plugin: Object.freeze({ name, version: p.manifest.version, address: p.base_url }),
+    // fetch(path, init): a request to the plugin's own server, as window.fetch takes
+    // it; through the core and its node when the server listens only there.
+    plugin: Object.freeze({ name, version: p.manifest.version, address: p.base_url,
+      fetch: (path, init) => pluginFetch(name, p.base_url, path, init) }),
     ui: Object.freeze({
       // A button by the message field, in Omniscient's style. Returns { button, remove }.
       composerButton({ icon = "plus", title = p.manifest.name, label = "", onClick }) {

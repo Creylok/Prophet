@@ -8,6 +8,11 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Plugins: a plugin's panel in Omniscient reaches its server on another machine with no
+  port or tunnel. A server at `127.0.0.1` is called through the core and the node that runs
+  it (`prophet.plugin.fetch` in the plugin API; **New key** goes the same way); the body is
+  in transit only, never kept or logged. No migration; nodes need the Update.
+
 ## 1.0.0
 
 The first public release: everything built in Prophet_v2 before it, in one version.
