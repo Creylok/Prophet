@@ -3002,9 +3002,14 @@ const cells = (row) => row.replace(/^\|/, "").replace(/\|$/, "").split("|").map(
 function md(text, size = "base") {
   const root = el("div", { class: `md ${size === "sm" ? "md-sm" : ""}` });
   let box = root, para = [], list = null, table = null, code = null, gap = false;
+  let li = null, liText = "";  // the last list item, for its wrapped lines
+  const itemBody = (text) => {
+    const label = text.match(/^([^:|*`#-][^:|]{0,30}):\s+(.+)$/s);
+    return label ? [el("strong", { class: "font-semibold" }, `${label[1]}: `), inline(label[2])] : [inline(text)];
+  };
   const flush = () => {
     if (para.length) box.append(el("p", {}, inline(para.join("\n"))));
-    para = []; list = null; table = null;
+    para = []; list = null; table = null; li = null;
   };
   const callout = (kind, title) => {
     box = el("div", { class: `md-callout md-${kind}` }, el("div", { class: "md-callout-title" }, title));
@@ -3021,6 +3026,10 @@ function md(text, size = "base") {
     }
     if (!t) { flush(); gap = true; continue; }
     const item = t.match(/^([-*•]|\d+[.)])\s+(.*)$/);
+    // An indented line under a list item goes on with it (a CHANGELOG wraps its items).
+    if (!item && !gap && list && li && /^\s/.test(raw)) {
+      liText += ` ${t}`; const next = el("li", {}, ...itemBody(liText)); li.replaceWith(next); li = next; continue;
+    }
     if (gap && box !== root && !item) box = root;
     gap = false;
     let m;
@@ -3040,8 +3049,8 @@ function md(text, size = "base") {
       const ordered = /\d/.test(item[1][0]);
       if (para.length || table) flush();
       if (!list || list.tagName !== (ordered ? "OL" : "UL")) { list = el(ordered ? "ol" : "ul"); box.append(list); }
-      const label = item[2].match(/^([^:|*`#-][^:|]{0,30}):\s+(.+)$/);
-      list.append(el("li", {}, ...(label ? [el("strong", { class: "font-semibold" }, `${label[1]}: `), inline(label[2])] : [inline(item[2])])));
+      liText = item[2]; li = el("li", {}, ...itemBody(liText));
+      list.append(li);
       continue;
     }
     if (t.startsWith("|") && t.endsWith("|")) {
@@ -6010,7 +6019,7 @@ async function loadTelemetry(key) {
 }
 async function loadReleaseMark() {
   const r = await api("/api/release");
-  $("release-mark").replaceChildren(...(r.available ? [" · ", el("button", { type: "button", class: "underline", title: "A new release is ready: Settings, Version", onclick: () => show("settings") }, `${r.available.version} ready`)] : []));
+  $("release-mark").replaceChildren(...(r.available ? [" · ", el("button", { type: "button", class: "underline", title: "A new release is ready: Settings, Version", onclick: () => { show("settings"); requestAnimationFrame(() => $("release-panel").scrollIntoView({ behavior: "smooth", block: "start" })); } }, `${r.available.version} ready`)] : []));
 }
 
 async function loadSettings() {

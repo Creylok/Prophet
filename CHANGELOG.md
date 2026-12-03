@@ -8,6 +8,9 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Omniscient: "X ready" under the menu opens Settings at Version; a list item wrapped over
+  several lines (release notes) stays one item.
+
 - Releases: publishing a Release on GitHub moves the `release` branch to its tag
   (`.github/workflows/release.yml`), after checking the version, `main` and that it is newer.
 
