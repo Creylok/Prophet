@@ -533,12 +533,12 @@ async def set_enabled(db, plugin_id: int, enabled: bool) -> bool:
 async def new_key(db, plugin_id: int) -> dict | None:
     """A new key for a plugin, for when its server never got the first one (it
     was not running yet when the owner added it) or lost it. Returns
-    {"key", "plugin": {"base_url", "manifest"}}, or None if there is no such plugin.
+    {"key", "plugin": {"name", "base_url", "manifest"}}, or None if there is no such plugin.
     PluginError when the plugin has no key (its manifest asks for no scopes)."""
     async with db.connection() as conn:
         row = await (
             await conn.execute(
-                "SELECT base_url, manifest, client_key_id FROM plugins WHERE id = %s",
+                "SELECT name, base_url, manifest, client_key_id FROM plugins WHERE id = %s",
                 (plugin_id,),
             )
         ).fetchone()
@@ -549,7 +549,10 @@ async def new_key(db, plugin_id: int) -> dict | None:
     key = await clients.renew(db, row["client_key_id"])
     if key is None:
         raise PluginError("this plugin's key is gone; remove the plugin and add it again")
-    return {"key": key, "plugin": {"base_url": row["base_url"], "manifest": row["manifest"]}}
+    return {
+        "key": key,
+        "plugin": {"name": row["name"], "base_url": row["base_url"], "manifest": row["manifest"]},
+    }
 
 
 async def remove(db, plugin_id: int) -> bool:
@@ -620,3 +623,39 @@ async def script_of(db, name: str) -> tuple[str, str] | None:
             )
         ).fetchone()
     return (row["script"], row["script_sha256"]) if row else None
+
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
+
+
+def on_its_node(address: str | None) -> bool:
+    """Whether a plugin's server listens only on the machine that runs it
+    (http://127.0.0.1:<port>): then Omniscient reaches it through the core and
+    that node (`relay`), with no port or tunnel to it."""
+    if not address:
+        return False
+    try:
+        host = urlsplit(address).hostname
+    except ValueError:
+        return False
+    return host in LOOPBACK
+
+
+async def relay_target(db, name: str, hosts: dict[str, list[dict]]) -> tuple[str, str]:
+    """(node, address) for passing Omniscient's request to an enabled plugin's
+    server: the node online that runs it, its install node first."""
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                "SELECT base_url, install_node FROM plugins WHERE name = %s AND enabled", (name,)
+            )
+        ).fetchone()
+    if row is None:
+        raise PluginError("no such plugin on")
+    if not on_its_node(row["base_url"]):
+        raise PluginError("its server is not on a node's own address: call it directly")
+    running = [h["node"] for h in hosts.get(name, []) if h.get("running")]
+    if not running:
+        raise PluginError("no node online runs its server now")
+    node = row["install_node"] if row["install_node"] in running else running[0]
+    return node, row["base_url"]

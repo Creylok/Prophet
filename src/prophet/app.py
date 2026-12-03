@@ -198,6 +198,7 @@ class ProjectSkills(BaseModel):
 UPLOADS_PATH = "~/Prophet/Uploads"  # where files attached in Omniscient go, on the files node
 UPLOADS_WHY = "Files the owner attaches in Omniscient's chats"
 UPLOAD_MAX = 50 * 2**20  # bytes of one attached file (as a node takes whole files)
+PLUGIN_BODY_MAX = 4 * 2**20  # bytes each way between Omniscient and a plugin on its node
 TEMPLATE_TRY_ROWS = 50  # rows of a template the owner tries, shown on the Sources page
 RUNS_POLL = 1.0  # seconds between looks at the database for the Traces page
 SKILLS_POLL = 2.0  # the same for the Skills page
@@ -2624,6 +2625,49 @@ def create_app(
             script,
             media_type="text/javascript",
             headers={"Cache-Control": "no-store", "ETag": f'"{sha}"'},
+        )
+
+    @api.api_route(
+        "/plugins/{name}/http/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"]
+    )
+    async def api_plugin_http(name: str, path: str, request: Request):
+        """Omniscient's request to a plugin's server on the node that runs it, for a
+        server that listens only there (http://127.0.0.1:<port>): the core passes
+        it to that node, the node to the server, so no port or tunnel is needed.
+        The body (a sign-in code, say) is in transit only: never kept or logged."""
+        try:
+            node, address = await plugins.relay_target(db, name, hub.plugin_hosts())
+        except plugins.PluginError as exc:
+            raise HTTPException(409, str(exc)) from None
+        body = await request.body()
+        if len(body) > PLUGIN_BODY_MAX:
+            raise HTTPException(413, "the body is too big")
+        query = request.url.query
+        try:
+            out = await hub.call(
+                node,
+                "plugin_http",
+                {
+                    "plugin": name,
+                    "address": address,
+                    "method": request.method,
+                    "path": "/" + path + (f"?{query}" if query else ""),
+                    "content_type": request.headers.get("content-type", ""),
+                    "body": base64.b64encode(body).decode(),
+                },
+                timeout=60,
+            )
+            data = base64.b64decode(out["body"])
+            status = int(out["status"])
+        except ToolError as exc:
+            raise HTTPException(502, str(exc)) from None
+        except (TypeError, KeyError, ValueError):
+            raise HTTPException(502, "the node's answer is not one") from None
+        return Response(
+            data,
+            status_code=status,
+            media_type=out.get("content_type") or None,
+            headers={"Cache-Control": "no-store"},
         )
 
     @api.delete("/plugins/{plugin_id}")
