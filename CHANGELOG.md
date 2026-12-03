@@ -8,6 +8,9 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Releases: publishing a Release on GitHub moves the `release` branch to its tag
+  (`.github/workflows/release.yml`), after checking the version, `main` and that it is newer.
+
 ## 1.1.0
 
 - Plugins: a plugin's panel in Omniscient reaches its server on another machine with no

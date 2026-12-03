@@ -1,0 +1,44 @@
+name: release
+
+# The owner publishes a Release on GitHub (Releases, Draft a new release, tag
+# v<version> on main). This moves the `release` branch to that tag, which the
+# servers' prophet-release-check timer fetches: Settings, Version then offers it.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check and move release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse "${TAG}^{commit}")"
+          # The tag is the version both pyproject.toml files have at that commit.
+          for file in pyproject.toml node/pyproject.toml; do
+            version="$(git show "${commit}:${file}" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)"
+            if [ "v${version}" != "${TAG}" ]; then
+              echo "::error::${TAG} is not the version in ${file} at that commit (${version})"
+              exit 1
+            fi
+          done
+          # Only a commit on main, and only forward: servers take it by fast-forward.
+          git merge-base --is-ancestor "${commit}" origin/main \
+            || { echo "::error::${TAG} is not on main"; exit 1; }
+          if git rev-parse --verify --quiet origin/release > /dev/null; then
+            git merge-base --is-ancestor origin/release "${commit}" \
+              || { echo "::error::${TAG} is older than the release branch"; exit 1; }
+          fi
+          git push origin "${commit}:refs/heads/release"
+          echo "release is now ${TAG} (${commit})"
