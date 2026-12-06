@@ -183,6 +183,16 @@ OUT_OF_STEPS = (
     "found, citing the query numbers, and say plainly what was missing and what to clarify "
     "next time."
 )
+# Given instead when the same call failed the same way STUCK_AFTER times.
+STUCK = (
+    "Work is stopped: {what} failed {n} times in the same way, so trying again will not "
+    "help. Tools are no longer available. Tell the owner what is done, where the work is "
+    "stuck (the error, in short), and what the owner could check, give or decide so it can "
+    "go on."
+)
+STUCK_AFTER = 3
+STEPS_ERROR = "the limit of "  # how the error of a run out of steps begins
+STUCK_ERROR = "stuck: "
 NOTES_LIMIT = 4000
 
 # Asked of the model, with no tools, when its generation ends.
@@ -196,17 +206,35 @@ LEGACY = (
     "4. What is left to do, as concrete next queries or checks.\n"
     "Do not write the final result yet."
 )
+# The same for a generation that wrote files or ran commands (a script, a fix):
+# what a successor needs there is the files and the last error, not query numbers.
+LEGACY_WORK = (
+    "Your {why}. A successor with a fresh context will continue this same work; it will see "
+    "only the original instructions and what you write now. Write your legacy for it, no "
+    "tools, at most about 400 words:\n"
+    "1. Files: every file you created or changed (machine and full path) and what it "
+    "does now.\n"
+    "2. What works, and the command that showed it.\n"
+    "3. The last command or edit that failed, with its error, and what was tried and did "
+    "not help, so it is not repeated.\n"
+    "4. What is left to do, as concrete next steps.\n"
+    "Do not write the final answer yet."
+)
+# Tools whose use makes a generation's work "work on files".
+WORK_TOOLS = ("write_file", "edit_file", "make_folder", "run_command")
 WHY = {
     "context": "context is nearly full",
     "steps": "step budget has run out",
+    "continue": "step budget had run out and the owner asked to go on",
     "empty": "last answers were empty or cut off",
 }
 # Added to the run's instructions for the next generation.
 SUCCESSOR = (
     "\n\n---\nYou are generation {n} of this work. The previous agent stopped because its "
     "{why} and left this legacy. Keep its definitions, do not redo finished work (open its "
-    "queries with get_query when you need a number), continue with what is left and finish "
-    "the work as the instructions above ask.\n\nLegacy:\n{legacy}"
+    "queries with get_query when you need a number, read a file again before you change "
+    "it), continue with what is left and finish the work as the instructions above ask."
+    "\n\nLegacy:\n{legacy}"
 )
 SUCCESSOR_MARK = SUCCESSOR.split("{n}", 1)[0]
 LEGACY_SHARES = (0.6, 0.3)  # of the context budget for the history, per attempt
@@ -264,9 +292,82 @@ def _written_legacy(messages: list[dict]) -> str:
             )
     if len(lines) == 2:
         lines.append("- none")
+    work = _written_work(messages)
+    if work:
+        lines += work
     if notes:
         lines += ["Its last notes:", *(n[:800] for n in notes[-3:])]
     return "\n".join(lines)
+
+
+def _written_work(messages: list[dict]) -> list[str]:
+    """For a legacy the code writes: the files a run wrote and its last commands."""
+    written, commands = [], []
+    for m in messages:
+        for call in m.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    continue
+            if not isinstance(args, dict):
+                continue
+            where = f"{args.get('node', '?')}:{args.get('path', '?')}"
+            if fn.get("name") in ("write_file", "edit_file") and where not in written:
+                written.append(where)
+            if fn.get("name") == "run_command" and isinstance(args.get("command"), str):
+                commands.append(f"{where}$ {args['command'][:200]}")
+        if m.get("role") == "tool" and m.get("tool_name") == "run_command" and commands:
+            try:
+                data = json.loads(m.get("content") or "")
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                tail = str(data.get("output") or data.get("error") or "")[-300:]
+                commands[-1] += f"\n  exit {data.get('exit_code', '?')}: {tail}"
+    lines = []
+    if written:
+        lines += ["Files written:", *(f"- {w}" for w in written)]
+    if commands:
+        lines += ["Last commands:", *(f"- {c}" for c in commands[-3:])]
+    return lines
+
+
+def _failed(call: dict, answer) -> tuple[str, str] | None:
+    """(key, what) for a call that failed: an error, or a command that did not
+    exit 0. The key is the call and its failure, so the same call failing the
+    same way counts up, and a call that fails differently (progress) does not."""
+    if not isinstance(answer, dict) or answer.get("role") != "tool":
+        return None
+    fn = call.get("function") or {}
+    name, args = fn.get("name") or "?", fn.get("arguments")
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            pass
+    try:
+        data = json.loads(answer.get("content") or "")
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("error"):
+        how = str(data["error"])
+    elif "exit_code" in data and (data.get("exit_code") != 0 or data.get("timed_out")):
+        how = f"{data.get('exit_code')} {str(data.get('output') or '')[-500:]}"
+    else:
+        return None
+    what = name
+    if isinstance(args, dict):
+        detail = args.get("command") or args.get("path") or args.get("sql")
+        if isinstance(detail, str) and detail.strip():
+            detail = " ".join(detail.split())
+            what = f"{name} ({detail[:120]}{'…' if len(detail) > 120 else ''})"
+    key = json.dumps([name, args, how], ensure_ascii=False, sort_keys=True, default=str)
+    return key, what
 
 
 def _batch(tool: Tool, args: dict) -> list[str]:
@@ -373,6 +474,12 @@ class AgentRunner:
                     (statuses,),
                 )
             ).fetchone()
+        if row is None and action == "resume":
+            ended = await self._ended_chat_run()
+            if ended is not None:
+                if await self.carry_on(ended):
+                    return f"Continuing run #{ended} with fresh steps."
+                return "Could not: the run's state has already changed."
         if row is None:
             return {
                 "stop": "Nothing is running now.",
@@ -388,6 +495,35 @@ class AgentRunner:
             "cancel": f"Run #{run_id} cancelled.",
             "resume": f"Resuming run #{run_id}.",
         }[action]
+
+    async def _ended_chat_run(self) -> int | None:
+        """The newest chat run, if it ended because its steps ran out or it was
+        stuck: "продолжай" then goes on with it instead of starting afresh."""
+        async with self.db.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT id, status, error FROM runs WHERE state ->> 'chat' = 'true'"
+                    " ORDER BY id DESC LIMIT 1"
+                )
+            ).fetchone()
+        if row is None or row["status"] != "failed" or not row["error"]:
+            return None
+        ended = row["error"].startswith(STEPS_ERROR) or row["error"].startswith(STUCK_ERROR)
+        return row["id"] if ended else None
+
+    async def carry_on(self, run_id: int) -> bool:
+        """Go on with a run that ended out of steps (or stuck): it writes a legacy
+        and a new generation goes on with fresh steps, as at a handoff."""
+        async with self.db.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE runs SET status = 'running', error = NULL, finished_at = NULL,"
+                " stop_requested = false, state = state || %s"
+                " WHERE id = %s AND status = 'failed'",
+                (Jsonb({"carry_on": True}), run_id),
+            )
+        if cur.rowcount == 1:
+            self._start(run_id)
+        return cur.rowcount == 1
 
     async def recover(self) -> None:
         """After a restart nothing is running: pause runs that were."""
@@ -500,6 +636,12 @@ class AgentRunner:
             messages.append(asked)
             # "chat": the owner's own chat, which may call acting tools behind the card.
             state = {"messages": messages, "question": len(messages) - 1, "chat": True}
+            # A long answer (a script written, run and fixed) goes on in fresh
+            # generations, as a task's check does, instead of ending at the limit.
+            if lim["check_generations"] > 1:
+                state.update(
+                    handoffs=lim["check_generations"] - 1, seed=len(messages), generation=1
+                )
             if self.chat_also:
                 state["also"] = list(self.chat_also)
             run = await (
@@ -1040,6 +1182,7 @@ class AgentRunner:
         named_checked = False  # an answer naming a task that does not exist is sent back once
         numbers_checked = False  # so is a chat answer with numbers no tool gave
         question = state.get("question")  # the message the run answers; never cut
+        failures: dict[str, int] = {}  # the same call failing the same way, counted
 
         async def hand_off(why: str) -> None:
             nonlocal messages, step, limit, handoffs_left, born, empty
@@ -1054,6 +1197,12 @@ class AgentRunner:
                 limit=limit,
                 born=born,
             )
+
+        if state.get("carry_on"):  # the owner said to go on after the steps ran out
+            if "seed" not in state:
+                await self._save(run_id, messages, step, seed=question + 1 if question else 1)
+            await hand_off("continue")
+            await self._save(run_id, messages, step, carry_on=False)
 
         while True:
             tools = (
@@ -1092,7 +1241,7 @@ class AgentRunner:
                     question=question,
                 )
                 return
-            if schemas and limit - step == WARN_AT and handoffs_left == 0:
+            if schemas and limit - step == WARN_AT and handoffs_left <= 0:
                 messages.append({"role": "system", "content": STEPS_LEFT.format(n=WARN_AT)})
 
             num_ctx = await self.llm.context_size(model)
@@ -1101,7 +1250,7 @@ class AgentRunner:
             if (
                 handoffs_left > 0
                 and step - born >= HANDOFF_MIN_STEPS
-                and context.size(messages) > full * HANDOFF_CONTEXT
+                and context.size(context.short_outputs(messages, full)) > full * HANDOFF_CONTEXT
             ):
                 await hand_off("context")
                 continue
@@ -1240,6 +1389,27 @@ class AgentRunner:
                     await asyncio.gather(*started_tasks, return_exceptions=True)
             messages.extend(a for a in answers if a is not None)
 
+            stuck = None
+            for call, answer in zip(calls, answers, strict=False):
+                key = _failed(call, answer)
+                if key is not None:
+                    failures[key[0]] = failures.get(key[0], 0) + 1
+                    if failures[key[0]] >= STUCK_AFTER:
+                        stuck = key[1]
+            if stuck is not None:
+                await self._save(run_id, messages, step)
+                await self._out_of_steps(
+                    run_id,
+                    model,
+                    messages,
+                    step,
+                    error=f"{STUCK_ERROR}{stuck} failed {STUCK_AFTER} times the same way",
+                    ratio=ratio,
+                    question=question,
+                    prompt=STUCK.format(what=stuck, n=STUCK_AFTER),
+                )
+                return
+
             if asked is not None:
                 await self._save(run_id, messages, step)
                 await self._wait_for_owner(run_id, asked)
@@ -1330,7 +1500,11 @@ class AgentRunner:
         and if it is still empty the code writes one from the queries it ran.
         """
         budget = context.budget(await self.llm.context_size(model), ratio)
-        request = {"role": "user", "content": LEGACY.format(why=WHY[why])}
+        worked = any(m.get("role") == "tool" and m.get("tool_name") in WORK_TOOLS for m in messages)
+        request = {
+            "role": "user",
+            "content": (LEGACY_WORK if worked else LEGACY).format(why=WHY[why]),
+        }
         text = ""
         for share in LEGACY_SHARES:
             # The request goes after the cut, so the history before it is what shrinks.
@@ -1416,12 +1590,14 @@ class AgentRunner:
         ratio: float = context.CHARS_PER_TOKEN,
         limit: int = MAX_STEPS,
         question: int | None = None,
+        prompt: str | None = None,
     ) -> None:
-        """Out of steps: one last model call without tools, so the owner gets what was found."""
-        error = error or f"the limit of {limit} steps was reached"
+        """Out of steps: one last model call without tools, so the owner gets what was found.
+        `prompt` tells the model why, instead of OUT_OF_STEPS."""
+        error = error or f"{STEPS_ERROR}{limit} steps was reached"
         # A user turn, not a system one: some chat templates (Qwen's) refuse a
         # request whose last turns hold no user query (HTTP 500).
-        messages = messages + [{"role": "user", "content": OUT_OF_STEPS}]
+        messages = messages + [{"role": "user", "content": prompt or OUT_OF_STEPS}]
         # Less room for the history: this answer has to sum up everything.
         limit = int(context.budget(await self.llm.context_size(model), ratio) * EMPTY_ROOM)
         messages = context.fit(messages, limit, question)

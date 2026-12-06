@@ -161,6 +161,7 @@ def test_after_an_empty_answer_on_a_full_context_the_history_is_halved(make_clie
 def test_two_empty_answers_end_the_run_with_what_was_found(make_client):
     fake = FakeOllama(replies=[say(""), say("  "), say("Found only part.")])
     client = make_client(fake)
+    assert client.put("/api/settings/limits", json={"check_generations": 1}).is_success
     run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
     assert run["status"] == "failed" and "no complete answer" in run["error"]
     assert fake.chats[-1]["tools"] == []
@@ -186,3 +187,28 @@ def test_a_cut_off_answer_is_asked_again(make_client):
     assert client.get("/api/messages").json()[-1]["content"] == "In short: 503 does not lead."
     # The rewrite has no tools: it cannot ask the owner about the cut (task #76).
     assert fake.chats[0].get("tools") and not fake.chats[1].get("tools")
+
+
+def test_a_command_output_is_cut_to_its_share_keeping_more_of_the_end():
+    output = "start\n" + "x" * 50_000 + "\nTraceback: NameError"
+    tool = {
+        "role": "tool",
+        "tool_name": "run_command",
+        "content": json.dumps({"exit_code": 1, "output": output}),
+    }
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}, tool]
+    sent = context.fit(messages, 72_000)
+    data = json.loads(sent[-1]["content"])
+    assert data["exit_code"] == 1
+    assert data["output"].startswith("start") and data["output"].endswith("NameError")
+    assert "characters not shown" in data["output"]
+    assert len(data["output"]) < 0.08 * 72_000 + 300
+    # Only the copy sent is cut; the run keeps the whole output.
+    assert json.loads(messages[-1]["content"])["output"] == output
+
+
+def test_other_tool_results_and_short_outputs_are_left_alone():
+    long_sql = {"role": "tool", "tool_name": "query", "content": json.dumps({"output": "y" * 9000})}
+    short = {"role": "tool", "tool_name": "run_command", "content": json.dumps({"output": "ok"})}
+    messages = [{"role": "user", "content": "q"}, long_sql, short]
+    assert context.fit(messages, 72_000) is messages
