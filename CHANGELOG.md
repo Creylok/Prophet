@@ -8,6 +8,8 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.0
+
 - Tasks: a new kind, **Development**: a script or a change to code in one folder granted
   for writing. A plan of steps with check commands; steps one by one; the code runs each
   check read-only (a failed one sends the step back) and a test of the whole work; a review
@@ -38,6 +40,10 @@ renames that heading to its version.
 
 - Releases: publishing a Release on GitHub moves the `release` branch to its tag
   (`.github/workflows/release.yml`), after checking the version, `main` and that it is newer.
+
+Migrations: 0091 (the task kinds' CHECK, for Development).
+
+After updating: Update the nodes (Nodes, or Update by Nodes in the menu).
 
 ## 1.1.0
 
