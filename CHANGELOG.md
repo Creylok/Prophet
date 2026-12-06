@@ -8,6 +8,10 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Development: the plan's checks write test output only under `$TMPDIR` by name (a bare
+  `mktemp` on macOS picks the user's temp folder, which a read-only check cannot write, and
+  a working step was marked failed, task #111). No migration.
+
 - Settings, Version: **Check now** looks for a new release at once instead of waiting for
   the hourly check (it starts the server's `prophet-release-check.service`; the core still
   never goes out itself). No migration.

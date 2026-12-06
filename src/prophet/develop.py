@@ -65,8 +65,12 @@ Plan the work as at most {max_steps} steps done one after another. Each step \
 makes one part work and has a check: one shell command, run in the workspace \
 after the step, that exits 0 only when that part works (a test, the program \
 run on a small example with its output checked, python3 -m py_compile for a \
-start). A check only reads: it must not write files, need the network or \
-wait for input, and it ends within a few minutes. Give one test too: a \
+start). A check runs read-only: it must not write files in the workspace, \
+need the network or wait for input, and it ends within a few minutes. Only \
+$TMPDIR is writable, a private folder that is emptied after: write test \
+output there by its name ("$TMPDIR/out.html", \
+d=$(mktemp -d "$TMPDIR/c.XXXXXX"); a bare `mktemp` may pick a folder the \
+check cannot write). Give one test too: a \
 command that checks the whole work at the end, the same way.
 {skills}
 Answer with JSON only, no explanations, for example:
@@ -79,7 +83,7 @@ PLAN_FINISH = (
     "Tools are no longer available. Answer only with the JSON plan in the format "
     '{"steps": [{"title": "...", "instructions": "...", "check": "..."}], "test": "..."}, '
     "at most {max_steps} steps, each check one read-only shell command that exits 0 when "
-    "the step works; no explanations."
+    "the step works (it may write only under $TMPDIR, by name); no explanations."
 )
 
 STEP = """\
@@ -98,11 +102,11 @@ What the earlier steps did:
 Your step, {k} of {n}: {title}
 {instructions}
 
-When you are done, the code runs this check in the workspace, read-only: \
-`{check}`. It must exit 0. Run it yourself first, and run what you write: \
-fix what fails before you answer. Keep the earlier steps working. End with \
-an answer starting with the word "Result": what you made or changed (files), \
-how it is run, and the check's last output."""
+When you are done, the code runs this check in the workspace, read-only \
+(only $TMPDIR is writable there): `{check}`. It must exit 0. Run it \
+yourself first, and run what you write: fix what fails before you answer. \
+Keep the earlier steps working. End with an answer starting with the word \
+"Result": what you made or changed (files), how it is run, and the check's last output."""
 
 REDO = """
 
