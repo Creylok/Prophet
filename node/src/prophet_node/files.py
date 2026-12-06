@@ -24,7 +24,9 @@ them, so the owner can take any change back.
 """
 
 import base64
+import difflib
 import os
+import re
 import shutil
 import tempfile
 import unicodedata
@@ -481,7 +483,9 @@ def write(args: dict) -> dict:
 
     `op` "create": a new file (with the folders above it); refused if the file
     exists. "replace": the whole text of an existing text file. "edit": `old`,
-    an exact piece of the file found exactly once, becomes `new`. Before a
+    a piece of the file found exactly once, becomes `new` (`_find`: read_file's
+    line numbers, spaces at line ends and the indent are forgiven when the piece
+    is still found once); the result shows the changed lines, numbered. Before a
     change the old version is kept in this node's history.
     """
     base, target = _writable(args.get("root"), args.get("path"))
@@ -517,28 +521,126 @@ def write(args: dict) -> dict:
         raise FileError("old: the exact text to change, as it is in the file")
     if not isinstance(new, str) or len(new) > WRITE_CHARS:
         raise FileError(f"new: the text to put in its place, at most {WRITE_CHARS} characters")
-    found = old_text.count(old)
-    if not found and "\r\n" in old_text and "\r\n" not in old:
-        # The file has Windows line ends; the model writes plain ones.
-        old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
-        found = old_text.count(old)
-    if not found:
-        raise FileError("old: not found in the file; read it again and copy the text exactly")
-    if found > 1:
-        raise FileError(f"old: found {found} times; give more of the text around it")
-    at = old_text.index(old)
-    text = old_text[:at] + new + old_text[at + len(old) :]
+    windows = "\r\n" in old_text and "\r\n" not in old
+    if windows:  # the file has Windows line ends; the model writes plain ones
+        old_text = old_text.replace("\r\n", "\n")
+    at, end, new, how = _find(old_text, old, new)
+    text = old_text[:at] + new + old_text[end:]
     if len(text) > TEXT_MAX:
         raise FileError(f"the file would be over {TEXT_MAX // 2**20} MB: not changed")
     kept = _keep(base, target)
-    _put(target, text)
+    _put(target, text.replace("\n", "\r\n") if windows else text)
     first = old_text.count("\n", 0, at) + 1
-    return {
+    out = {
         **_summary(target, text),
         "changed": True,
         "at_line": first,
+        "now": _around(text, first, first + new.count("\n")),
         "old_version": kept,
     }
+    if how:
+        out["matched"] = how
+    return out
+
+
+# ---- finding the piece an edit changes ---------------------------------------------
+
+AROUND = 3  # lines shown before and after a changed piece, or a near miss
+NUMBERED = re.compile(r"^\s*\d+[|:-] ?")  # "14| text", as read_file shows lines
+
+
+def _around(text: str, first: int, last: int) -> str:
+    """Lines first..last of text (from 1) with AROUND more on each side, numbered."""
+    lines = text.split("\n")
+    lo, hi = max(1, first - AROUND), min(len(lines), last + AROUND)
+    return "\n".join(f"{n}| {lines[n - 1]}" for n in range(lo, hi + 1))
+
+
+def _unnumbered(piece: str) -> str | None:
+    """`piece` without read_file's line numbers, if every line of it has one."""
+    lines = piece.split("\n")
+    if not all(NUMBERED.match(x) for x in lines if x.strip()):
+        return None
+    return "\n".join(NUMBERED.sub("", x, count=1) for x in lines)
+
+
+def _lines_match(lines: list[str], want: list[str], key) -> list[int]:
+    """Where the lines `want` stand in `lines`, compared by `key`: the first index of each."""
+    want = [key(x) for x in want]
+    keys = [key(x) for x in lines]
+    n = len(want)
+    return [i for i in range(len(keys) - n + 1) if keys[i : i + n] == want]
+
+
+def _indent(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())]
+
+
+def _find(text: str, old: str, new: str) -> tuple[int, int, str, str | None]:
+    """(start, end, new, how) of the one piece of `text` that `old` means.
+
+    Exactly first; then, as small models copy a piece, without read_file's line
+    numbers, then line by line ignoring spaces at line ends, then ignoring the
+    indent (`new` then takes the file's indent). A piece is taken only when it
+    is found exactly once; otherwise the error shows the file's nearest lines.
+    """
+    found = text.count(old)
+    if found == 1:
+        at = text.index(old)
+        return at, at + len(old), new, None
+    if found > 1:
+        raise FileError(f"old: found {found} times; give more of the text around it")
+    plain = _unnumbered(old)
+    if plain is not None and plain != old:
+        if text.count(plain) == 1:
+            at = text.index(plain)
+            fixed = _unnumbered(new)
+            return at, at + len(plain), new if fixed is None else fixed, "without line numbers"
+        old, new = plain, _unnumbered(new) or new
+    want = old.strip("\n").split("\n")
+    lines = text.split("\n")
+    for key, how in ((str.rstrip, "ignoring spaces at line ends"), (str.strip, "ignoring indent")):
+        hits = _lines_match(lines, want, key)
+        if len(hits) > 1:
+            raise FileError(
+                f"old: found {len(hits)} times ({how}); give more of the text around it"
+            )
+        if len(hits) == 1:
+            i = hits[0]
+            start = sum(len(x) + 1 for x in lines[:i])
+            end = start + sum(len(x) + 1 for x in lines[i : i + len(want)]) - 1
+            body = new.strip("\n")
+            if key is str.strip:
+                body = _reindent(body, _indent(want[0]), _indent(lines[i]))
+            return start, end, body, how
+    raise FileError(
+        "old: not found in the file, even ignoring spaces and indent; read it again and copy "
+        "the text exactly. The nearest lines in the file:\n" + _nearest(lines, want)
+    )
+
+
+def _reindent(body: str, was: str, now: str) -> str:
+    """`body`, its lines moved from the indent `was` to the file's `now`."""
+    if was == now:
+        return body
+    out = []
+    for line in body.split("\n"):
+        if line.startswith(was):
+            out.append(now + line[len(was) :])
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _nearest(lines: list[str], want: list[str]) -> str:
+    """The file's lines around the one most like the first line of `want`."""
+    first = next((x.strip() for x in want if x.strip()), "")
+    best, score = 0, -1.0
+    for i, line in enumerate(lines):
+        ratio = difflib.SequenceMatcher(None, first, line.strip()).ratio()
+        if ratio > score:
+            best, score = i, ratio
+    return _around("\n".join(lines), best + 1, best + 1)
 
 
 # ---- whole files through the core (Telegram), in pieces --------------------------

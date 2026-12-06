@@ -437,6 +437,46 @@ def test_the_node_makes_folders_creates_and_changes_files_and_keeps_old_versions
     assert not [p for p in new.parent.iterdir() if p.name.endswith(".tmp")]
 
 
+def test_an_edit_forgives_line_numbers_spaces_and_indent_but_never_guesses(home):
+    root = str(home / "Work" / "notes")
+    script = home / "Work" / "notes" / "run.py"
+    script.write_text(
+        "def main():\n    total = 0\n    for x in items:  \n        total += x\n"
+        "    return total\n\n\ndef other():\n    return 0\n\n\nclass A:\n        return 0\n"
+    )
+
+    def edit(old, new):
+        return files.write({"root": root, "path": "run.py", "op": "edit", "old": old, "new": new})
+
+    # Exact: the changed lines come back numbered, so the model need not read again.
+    got = edit("total = 0", "total = 1")
+    assert "matched" not in got and got["at_line"] == 2
+    assert got["now"].splitlines()[:3] == [
+        "1| def main():",
+        "2|     total = 1",
+        "3|     for x in items:  ",
+    ]
+    # Copied from read_file with its numbers.
+    got = edit("5|     return total", "5|     return total * 2")
+    assert got["matched"] == "without line numbers"
+    assert "    return total * 2\n" in script.read_text()
+    # The model drops the spaces at the end of a line.
+    got = edit("    for x in items:\n        total += x", "    for x in items:\n        total -= x")
+    assert got["matched"] == "ignoring spaces at line ends"
+    assert "        total -= x\n" in script.read_text()
+    # Wrong indent: the new lines take the file's.
+    got = edit("for x in items:\n    total -= x", "for y in items:\n    total -= y")
+    assert got["matched"] == "ignoring indent"
+    assert "    for y in items:\n        total -= y\n" in script.read_text()
+    # Twice when ignoring indent: refused, not guessed.
+    with pytest.raises(files.FileError, match="found 2 times"):
+        edit("\treturn 0", "return 9")
+    # Not there at all: the nearest lines of the file are shown.
+    with pytest.raises(files.FileError, match=r"nearest lines[\s\S]*1\| def main") as caught:
+        edit("def mian():\n    pass", "x")
+    assert "def main" in str(caught.value)
+
+
 def test_prophet_writes_only_in_a_folder_the_owner_allowed_for_writing(
     live,  # noqa: F811
     tmp_path,

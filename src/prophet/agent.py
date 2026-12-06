@@ -169,6 +169,41 @@ UNBACKED = (
     'the answer above".'
 )
 
+# Given to the model after an answer that ends work on a program it changed and
+# never ran since: the owner would find its first error himself.
+NOT_RUN = (
+    "Checked in code: you changed {path} and have not run it since. Run it now with "
+    "run_command (the program, its tests, or at least a syntax check such as python3 -m "
+    "py_compile) and answer from what it printed. If it cannot be run here (it needs the "
+    "network, the owner's data or another machine), say so plainly in your answer instead."
+)
+# Files a program is in: a change to one of them is checked by running something.
+PROGRAM_SUFFIXES = (
+    ".py",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".rb",
+    ".pl",
+    ".php",
+    ".go",
+    ".rs",
+    ".java",
+    ".kt",
+    ".swift",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".h",
+    ".lua",
+    ".r",
+    ".ps1",
+)
+
 # Given to the model a few steps before the limit, so it ends with its own answer.
 STEPS_LEFT = (
     "Only {n} steps are left. Run at most one more query, then write your answer from what "
@@ -298,6 +333,40 @@ def _written_legacy(messages: list[dict]) -> str:
     if notes:
         lines += ["Its last notes:", *(n[:800] for n in notes[-3:])]
     return "\n".join(lines)
+
+
+def _not_run(messages: list[dict]) -> str | None:
+    """The program file these messages last wrote, if no command ran without an
+    error after that write; None when nothing is left unrun."""
+    pending: list[dict] = []
+    unrun = None
+    for m in messages:
+        if m.get("role") == "assistant":
+            pending = list(m.get("tool_calls") or [])
+            continue
+        if m.get("role") != "tool":
+            continue
+        call = pending.pop(0) if pending else {}
+        args = (call.get("function") or {}).get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = None
+        try:
+            data = json.loads(m.get("content") or "")
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or data.get("error"):
+            continue
+        name = m.get("tool_name")
+        if name in ("write_file", "edit_file") and not data.get("shadow"):
+            path = str(data.get("path") or (args or {}).get("path") or "")
+            if path.lower().endswith(PROGRAM_SUFFIXES):
+                unrun = path
+        elif name == "run_command" and data.get("exit_code") == 0:
+            unrun = None
+    return unrun
 
 
 def _written_work(messages: list[dict]) -> list[str]:
@@ -1181,6 +1250,7 @@ class AgentRunner:
         rewrite = False  # the last answer was cut off: the next call writes it again
         named_checked = False  # an answer naming a task that does not exist is sent back once
         numbers_checked = False  # so is a chat answer with numbers no tool gave
+        run_checked = False  # and an answer after a program was changed and never run
         question = state.get("question")  # the message the run answers; never cut
         failures: dict[str, int] = {}  # the same call failing the same way, counted
 
@@ -1463,6 +1533,14 @@ class AgentRunner:
                     messages.append(
                         {"role": "user", "content": UNBACKED.format(numbers=", ".join(found))}
                     )
+                    await self._save(run_id, messages, step)
+                    continue
+
+            if not calls and not run_checked and "run_command" in tools:
+                unrun = _not_run(messages[question or 0 :])
+                if unrun:
+                    run_checked = True
+                    messages.append({"role": "user", "content": NOT_RUN.format(path=unrun)})
                     await self._save(run_id, messages, step)
                     continue
 

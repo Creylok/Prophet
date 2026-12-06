@@ -462,3 +462,65 @@ def test_tasks_do_not_get_the_chats_self_description(make_client):
     task = asyncio.run(runner.system_prompt(None))
     chat = asyncio.run(runner.system_prompt(None, chat=True))
     assert "What Prophet is" not in task and "What Prophet is" in chat
+
+
+def _program_tools(client, exit_code=0):
+    from prophet.tools import Tool
+
+    async def write(args, ctx):
+        return {"path": args["path"], "created": True}
+
+    async def run(args, ctx):
+        return {"exit_code": exit_code, "output": "ok" if exit_code == 0 else "SyntaxError"}
+
+    async def source(project_id=None):
+        params = {"type": "object", "properties": {"path": {"type": "string"}}}
+        cmd = {"type": "object", "properties": {"command": {"type": "string"}}}
+        return [Tool("write_file", "write", params, write), Tool("run_command", "run", cmd, run)]
+
+    client.app.state.runner.tool_source = source
+
+
+def test_an_answer_after_a_program_written_and_never_run_goes_back_once(make_client):
+    fake = FakeOllama(
+        replies=[
+            call("write_file", path="/w/rename.py"),
+            say("The script is ready."),
+            call("run_command", command="python3 /w/rename.py --dry-run"),
+            say("Ran it: it works."),
+        ]
+    )
+    client = make_client(fake)
+    _program_tools(client)
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    assert run["status"] == "done"
+    sent_back = fake.chats[2]["messages"][-1]
+    assert (
+        sent_back["role"] == "user" and "/w/rename.py and have not run it" in sent_back["content"]
+    )
+    assert client.get("/api/messages").json()[-1]["content"] == "Ran it: it works."
+
+
+def test_a_program_run_after_its_last_change_or_a_text_file_is_not_sent_back(make_client):
+    from prophet.agent import _not_run
+
+    def tool(name, content):
+        return {"role": "tool", "tool_name": name, "content": content}
+
+    def calls(*names):
+        return {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"function": {"name": n, "arguments": {"path": p}}} for n, p in names],
+        }
+
+    wrote = tool("write_file", '{"path": "/w/a.py"}')
+    ran = tool("run_command", '{"exit_code": 0, "output": ""}')
+    failed = tool("run_command", '{"exit_code": 1, "output": "boom"}')
+    assert _not_run([calls(("write_file", "/w/a.py")), wrote]) == "/w/a.py"
+    assert _not_run([calls(("write_file", "/w/a.py"), ("run_command", "/w")), wrote, ran]) is None
+    assert _not_run([calls(("write_file", "/w/a.py"), ("run_command", "/w")), wrote, failed])
+    notes = tool("write_file", '{"path": "/w/notes.md"}')
+    assert _not_run([calls(("write_file", "/w/notes.md")), notes]) is None
+    shadow = tool("write_file", '{"shadow": true, "would_create": "/w/a.py"}')
+    assert _not_run([calls(("write_file", "/w/a.py")), shadow]) is None
