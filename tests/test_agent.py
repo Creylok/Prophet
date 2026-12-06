@@ -68,6 +68,8 @@ def test_step_limit_still_gives_the_owner_what_was_found(make_client):
 
     fake = FakeOllama(replies=[call("current_time")] * MAX_STEPS + [say("Found only part.")])
     client = make_client(fake)
+    # One generation only: no legacy, the run ends at the limit.
+    assert client.put("/api/settings/limits", json={"check_generations": 1}).is_success
     run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
     assert run["status"] == "failed" and "limit" in run["error"]
     # The last call has no tools and tells the model why.
@@ -85,6 +87,118 @@ def test_step_limit_still_gives_the_owner_what_was_found(make_client):
     # The answer is kept, so the next question starts from it.
     messages = client.get("/api/messages").json()
     assert messages[-1]["role"] == "assistant" and messages[-1]["content"] == "Found only part."
+
+
+def test_a_chat_answer_out_of_steps_goes_on_in_a_new_generation(make_client):
+    fake = FakeOllama(
+        replies=[call("current_time")] * 2
+        + [say("Legacy: " + "the time was read twice, nothing else is left. " * 6)]
+        + [call("current_time"), say("Done in generation two.")]
+    )
+    client = make_client(fake)
+    assert client.put(
+        "/api/settings/limits", json={"chat_steps": 2, "check_generations": 2}
+    ).is_success
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    assert run["status"] == "done"
+    legacy = fake.chats[2]
+    assert legacy["tools"] == [] and "step budget has run out" in legacy["messages"][-1]["content"]
+    # The new generation sees the question with the legacy, not the old tool calls.
+    fresh = fake.chats[3]["messages"]
+    assert fresh[-1]["role"] == "user" and "generation 2" in fresh[-1]["content"]
+    assert not any(m["role"] == "tool" for m in fresh)
+    messages = client.get("/api/messages").json()
+    assert messages[-1]["content"] == "Done in generation two."
+
+
+def test_a_legacy_after_work_on_files_asks_for_files_and_the_last_error(make_client):
+    from prophet.agent import LEGACY_WORK, _written_work
+
+    assert "Files:" in LEGACY_WORK and "failed" in LEGACY_WORK
+    lines = _written_work(
+        [
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "write_file",
+                            "arguments": {"node": "mac", "path": "/w/a.py"},
+                        }
+                    },
+                    {
+                        "function": {
+                            "name": "run_command",
+                            "arguments": {"node": "mac", "path": "/w", "command": "python3 a.py"},
+                        }
+                    },
+                ],
+            },
+            {"role": "tool", "tool_name": "write_file", "content": "{}"},
+            {
+                "role": "tool",
+                "tool_name": "run_command",
+                "content": '{"exit_code": 1, "output": "NameError: x"}',
+            },
+        ]
+    )
+    assert lines == [
+        "Files written:",
+        "- mac:/w/a.py",
+        "Last commands:",
+        "- mac:/w$ python3 a.py\n  exit 1: NameError: x",
+    ]
+
+
+def test_the_same_failing_call_three_times_stops_the_run(make_client):
+    bad = call("current_time", tz="Moscow")  # refused the same way each time
+    fake = FakeOllama(replies=[bad, bad, bad, say("Stuck on the time zone.")])
+    client = make_client(fake)
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    assert run["status"] == "failed" and run["error"].startswith("stuck: current_time")
+    last = fake.chats[-1]
+    assert last["tools"] == [] and "failed 3 times" in last["messages"][-1]["content"]
+    assert len(fake.chats) == 4
+
+
+def test_a_call_failing_differently_is_progress_not_a_loop(make_client):
+    fake = FakeOllama(
+        replies=[
+            call("current_time", tz="Moscow"),
+            call("current_time", tz="Paris"),
+            call("current_time", tz="Rome"),
+            say("Gave up on time zones."),
+        ]
+    )
+    client = make_client(fake)
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    assert run["status"] == "done"
+
+
+def test_go_on_after_the_steps_ran_out(make_client):
+    fake = FakeOllama(
+        replies=[call("current_time"), say("Out of steps: only part.")]
+        + [say("Legacy: " + "the time was read once, the rest is still to do. " * 6)]
+        + [say("Finished now.")]
+    )
+    client = make_client(fake)
+    assert client.put(
+        "/api/settings/limits", json={"chat_steps": 1, "check_generations": 1}
+    ).is_success
+    run_id = client.post("/api/messages", json={"text": "x"}).json()["run_id"]
+    assert wait_status(client, run_id)["status"] == "failed"
+    reply = client.post("/api/messages", json={"text": "продолжай"}).json()
+    assert reply == {"control": f"Continuing run #{run_id} with fresh steps."}
+    run = wait_status(client, run_id, statuses=("done", "failed"))
+    assert run["status"] == "done" and run["error"] is None
+    assert "the owner asked to go on" in fake.chats[2]["messages"][-1]["content"]
+    messages = client.get("/api/messages").json()
+    assert [m["content"] for m in messages[-2:]] == ["Out of steps: only part.", "Finished now."]
+    # Nothing else to go on with.
+    assert client.post("/api/messages", json={"text": "продолжай"}).json() == {
+        "control": "No run is paused."
+    }
 
 
 def test_owner_notes_go_into_the_system_prompt(make_client):

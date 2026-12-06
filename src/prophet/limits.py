@@ -29,7 +29,8 @@ LIMITS = {
         "Tasks",
         "Generations per check",
         "A check whose context fills up or whose steps run out hands a legacy to a fresh "
-        "generation; 1 means no handoff.",
+        "generation; a chat's answer gets as many generations of its steps per answer. "
+        "1 means no handoff.",
     ),
     "check_steps": Limit(30, 1, 80, "Tasks", "Steps per check generation", ""),
     "max_checks": Limit(8, 3, 12, "Tasks", "Checks in a plan", "At most."),

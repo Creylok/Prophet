@@ -179,6 +179,11 @@ SQL is kept and the owner can stop or cancel it. It runs with:
 - the file tools when the switches are on;
 - its model: the stage's, else the agent's, else the role `check` model (§1
   Models); and the limits "check steps" and "check generations".
+  When the same call fails the same way three times (a tool error, or a command
+  that does not exit 0, with the same arguments and the same error), the run
+  stops there with error "stuck: …" and writes its last answer without tools
+  (`agent.STUCK`); a call that fails differently is progress and counts anew.
+  The same holds for chat runs and task steps.
 
 The prompt (`cases.STAGE`) gives the agent's name and description, the case
 number and its note ("started because: …"), the plan, every earlier stage's

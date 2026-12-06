@@ -8,6 +8,14 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Chat: a long answer (a script written, run and fixed) no longer ends at "Steps per answer":
+  it hands a legacy to a fresh generation, as a task's step does, up to "Generations per
+  check". A legacy after work on files names the files, what works and the last error. The
+  same call failing the same way three times stops a run as "stuck" (chats, agents and task
+  steps). "продолжай" after an answer out of steps or stuck goes on with fresh steps. A shell
+  command's output is shortened for the model to its share of the context, mostly its end.
+  No migration.
+
 - Omniscient: "X ready" under the menu opens Settings at Version; a list item wrapped over
   several lines (release notes) stays one item.
 
