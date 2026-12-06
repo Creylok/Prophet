@@ -2726,6 +2726,8 @@ function drawLive(d) {
     if (o.play) g.append(playButton(x + w - 17, y + h / 2, o.play));
   };
 
+  // A run's own plan (the plan tool): "plan 2/5" on its card, the items in its tooltip.
+  const planned = plan => plan?.length ? ` · plan ${plan.filter(p => p.status === "done").length}/${plan.length}` : "";
   let y = TOP;
   for (const w of work) { const n = (w.lines || []).length, h = (n ? 49 + 15 * n : BH) + (w.bar?.steps ? 10 : 0); card(w.key, X[0], y, h, w); y += h + GAP; }
   if (work.length === agentWork.length) g.append(svg("text", { x: X[0], y: y + 20, class: "fill-zinc-500 text-[13px]" }, "No task is running."));
@@ -2738,9 +2740,10 @@ function drawLive(d) {
       : r.status === "waiting" ? "waiting for your answer" : r.status === "paused" ? "paused" : r.status === "running" ? "between steps" : r.status;
     const inset = isHelper(r) ? 18 : 0;
     card(`run:${r.id}`, X[1] + inset, y, BH, { narrow: inset > 0, title: r.task_id ? (r.step ? `${r.kind || "step"}: ${r.step}` : r.kind === "judge" ? "step judge" : r.kind || "step") : r.stage_name ? `stage: ${r.stage_name}` : r.agent_id ? "check, no model" : r.background || cut(r.question || "chat", 30),
-      sub: `#${r.id}${r.parent ? ` of #${r.parent}` : ""}${r.generation > 1 ? ` · gen ${r.generation}` : ""} · step ${r.steps} · ${doing}`, status: r.status, since: a?.line?.since || a?.since,
+      sub: `#${r.id}${r.parent ? ` of #${r.parent}` : ""}${r.generation > 1 ? ` · gen ${r.generation}` : ""} · step ${r.steps}${planned(r.plan)} · ${doing}`, status: r.status, since: a?.line?.since || a?.since,
       warn: r.errors ? `${r.errors} step${r.errors > 1 ? "s" : ""} of its trace failed` : "",
-      tip: r.errors ? [["Errors", `${r.errors} step${r.errors > 1 ? "s" : ""} failed; the agent works on`], ["Last", r.last_error || "?"], ["Open", "click the card for the trace"]] : null,
+      tip: r.errors || r.plan?.length ? [...(r.plan || []).map((p, i) => [`${i + 1}. ${p.status}`, p.text]),
+        ...(r.errors ? [["Errors", `${r.errors} step${r.errors > 1 ? "s" : ""} failed; the agent works on`], ["Last", r.last_error || "?"]] : []), ["Open", "click the card for the trace"]] : null,
       open: () => { openRunId = r.id; show("runs"); } });
     y += BH + GAP;
   }

@@ -70,6 +70,7 @@ from prophet.folders import TOOLS as FOLDER_TOOLS
 from prophet.folders import WRITE_TOOLS as FOLDER_WRITE_TOOLS
 from prophet.nodes import tool_name
 from prophet.tasks import GOAL_MAX, TaskError
+from prophet.tools import PLAN
 
 log = logging.getLogger("prophet.cases")
 
@@ -487,7 +488,7 @@ class CaseRunner:
                     handoffs=lim["check_generations"] - 1,
                     role="check",
                     agent=spec,
-                    also=_file_tools(agent),
+                    also=(*_file_tools(agent), PLAN),
                     model=stage.get("model") or agent.get("model"),
                 )
                 await self._set_stage(case, position, "running", run_id=run_id)
