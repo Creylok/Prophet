@@ -8,6 +8,13 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Tasks: a new kind, **Development**: a script or a change to code in one folder granted
+  for writing. A plan of steps with check commands; steps one by one; the code runs each
+  check read-only (a failed one sends the step back) and a test of the whole work; a review
+  and a report with every check's output. Four model roles of its own (Development: plan,
+  steps, review, report), falling back to Plan, Checks, Review, Report. Migration 0091
+  (the task kinds' CHECK).
+
 - Plan: a run may keep its own list of things to do (the `plan` tool, every run); the model
   sees it at the end of its instructions on every call and in a new generation, and the
   run's Live card shows "plan 2/5" with the items in its tooltip. No migration.

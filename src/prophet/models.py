@@ -25,7 +25,13 @@ ROLES = {
     "memory": "Memory: proposes facts",
     "builder": "Agent builder",
     "lessons": "Lessons: skill fixes from 👎, SQL lessons",
+    "dev_plan": "Development: plan",
+    "dev_step": "Development: steps (write and run code)",
+    "dev_review": "Development: review",
+    "dev_report": "Development: report",
 }
+# A role of its own for one kind of task: unset, it takes the general role's model.
+FALLBACK = {"dev_plan": "plan", "dev_step": "check", "dev_review": "review", "dev_report": "report"}
 DEFAULT = "default"
 MAX_NAME = 200
 
@@ -66,6 +72,9 @@ def check(choice: dict) -> dict[str, str]:
 
 async def pick(conn, role: str, project_id: int | None = None) -> str | None:
     """The model for `role`, or None when nothing is chosen at all."""
+    if role in FALLBACK:
+        own = await _own(conn, role, project_id)
+        return own or await pick(conn, FALLBACK[role], project_id)
     if project_id is not None:
         row = await (
             await conn.execute("SELECT models FROM projects WHERE id = %s", (project_id,))
@@ -80,6 +89,17 @@ async def pick(conn, role: str, project_id: int | None = None) -> str | None:
     by_role = clean(stored.get("role_models"))
     default = stored.get("model")
     return by_role.get(role) or (default if isinstance(default, str) and default else None)
+
+
+async def _own(conn, role: str, project_id: int | None) -> str | None:
+    """A model chosen for exactly this role, in the project or in Settings."""
+    if project_id is not None:
+        row = await (
+            await conn.execute("SELECT models FROM projects WHERE id = %s", (project_id,))
+        ).fetchone()
+        if (chosen := clean(row["models"] if row else None).get(role)) is not None:
+            return chosen
+    return (await read_global(conn)).get(role)
 
 
 async def read_global(conn) -> dict[str, str]:

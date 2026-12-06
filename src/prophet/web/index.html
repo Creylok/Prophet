@@ -428,7 +428,8 @@
           <option value="auto">Auto: Prophet chooses</option>
           <option value="analysis">Analysis: numbers from data sources</option>
           <option value="general">General: texts, notes, files</option>
-          <option value="swarm">Swarm: many agents, one goal</option></select></div></div>
+          <option value="swarm">Swarm: many agents, one goal</option>
+          <option value="development">Development: build and check code in a folder</option></select></div></div>
       <p class="hint" id="task-kind-hint"></p>
       <div><label class="label" for="task-files">Files to read</label><textarea id="task-files" rows="2" class="input mt-1 resize-y font-mono text-[13px]" placeholder="mac:/Users/me/Work/project  (one per line, in folders you granted; makes the task General)"></textarea></div>
       <div class="modal-foot"><span class="mr-auto text-sm text-red-600 dark:text-red-400" id="task-error"></span>
@@ -1089,12 +1090,13 @@ const BEFORE_OPEN = {
   "join-modal": () => $("join-result").replaceChildren(),
 };
 // The New task form's "As the project" option says which kind that is.
-const KIND_NAME = { auto: "Auto", analysis: "Analysis", general: "General", swarm: "Swarm" };
+const KIND_NAME = { auto: "Auto", analysis: "Analysis", general: "General", swarm: "Swarm", development: "Development" };
 const KIND_HINT = {
   auto: "Analysis when the project has data sources and the goal asks about numbers or periods; General otherwise.",
   analysis: "A plan of checks answered with SQL from the data sources; code re-checks the numbers.",
   general: "Work over the text in the goal: it is read in parts that fit the model, and code checks every quote.",
   swarm: "Many agents work on the goal alone, each from its own angle, then check each other's claims; the review re-checks the best-supported (Settings → Limits).",
+  development: "Builds a script or changes code in one folder you granted for writing (Files: that folder): steps one by one, each accepted only when its check command passes. Models: Settings → Models, Development roles.",
 };
 const projectKind = (id) => projectsList.find(p => p.id === Number(id))?.default_kind || "analysis";
 function taskKindDefault() {
