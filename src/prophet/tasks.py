@@ -40,7 +40,7 @@ from datetime import UTC, datetime
 
 from psycopg.types.json import Jsonb
 
-from prophet import audit, context, general, limits, projects, skills, swarm
+from prophet import audit, context, develop, general, limits, projects, skills, swarm
 from prophet.agent import MAIN_CONVERSATION, AgentRunner
 from prophet.folders import READ_TOOLS
 from prophet.folders import within as folders_within
@@ -812,6 +812,7 @@ class TaskRunner:
         # Called with a task's id once it has ended, however it ended (goals).
         self.on_end: list = []
         self.folders = None  # granted folders on nodes (prophet/folders.py), set by the app
+        self.commands = None  # shell commands on nodes (prophet/commands.py), set by the app
 
     # ---- public API -------------------------------------------------------
 
@@ -852,12 +853,15 @@ class TaskRunner:
         reason = None
         if not files and kind in (None, "auto"):
             files = await self.named_files(goal)  # "read /root/chats" with no files given
-        material = await self._files(files) if files else None
+        if kind == "development":
+            material = await self._workspace(files)
+        else:
+            material = await self._files(files) if files else None
         if material and kind in (None, "auto"):
             kind, reason = "general", "files to read"
         if kind is None:
             kind = await self.default_kind(project_id)
-        if material and kind != "general":
+        if material and kind not in ("general", "development"):
             raise TaskError("files are material for a General task, not for Analysis")
         if kind == "auto":
             async with self.db.connection() as conn:
@@ -921,6 +925,29 @@ class TaskRunner:
         driver = asyncio.create_task(self._drive(task_id, resuming))
         self._drivers[task_id] = driver
         driver.add_done_callback(lambda _: self._drivers.pop(task_id, None))
+
+    async def _workspace(self, files: list[str] | None) -> list[dict]:
+        """A Development task's folder: one "node:/path", granted for writing,
+        on a node where commands may run."""
+        if not files or len(files) != 1:
+            raise TaskError(
+                "a Development task works in one folder: give it as files, "
+                '["node:/full/path"], a folder the owner granted for writing'
+            )
+        node, sep, path = str(files[0]).strip().removeprefix("node:").partition(":")
+        if not sep or not node or not path or FILE_LINES.fullmatch(path):
+            raise TaskError(f"{files[0]!r}: the folder as node:/full/path")
+        if self.folders is None or self.commands is None:
+            raise TaskError("Development tasks cannot run here")
+        try:
+            root, real = await self.folders.root_for(node, path, write=True)
+            await self.commands.node(node)
+        except ToolError as exc:
+            raise TaskError(
+                f"{exc}. A Development task needs its folder granted for writing (ask "
+                "with request_folder and write true) and commands allowed on the node"
+            ) from None
+        return [{"node": node, "path": real, "root": root}]
 
     async def whole_files(self, files: list[str]) -> list[tuple[str, int]]:
         """The text files given whole (no lines), with their lines."""
@@ -1153,6 +1180,9 @@ class TaskRunner:
             return
         if task["kind"] == "swarm":
             await swarm.work(self, task)
+            return
+        if task["kind"] == "development":
+            await develop.work(self, task)
             return
         goal = task["goal"]
 
@@ -1505,6 +1535,7 @@ class TaskRunner:
         also: tuple[str, ...] | None = None,
         problem=None,
         finish: str | None = None,
+        role: str | None = None,
     ) -> str:
         """Run one step as its own run and return its answer.
 
@@ -1512,7 +1543,8 @@ class TaskRunner:
         did not give JSON gets one more run without tools over everything
         it found, asked only for the result. Another task kind gives its own
         `problem(status, answer)` and `finish` text for this, its own tools
-        (`exclude`, `also`); role skills are those of the task's kind.
+        (`exclude`, `also`) and its own model role (`role`, default the step's
+        kind); role skills are those of the task's kind.
         """
         if await self._cancelled(task["id"]):
             raise _Cancelled
@@ -1553,7 +1585,7 @@ class TaskRunner:
                 else ()
             )
             + await self._file_tools(kind, use_tools, only),
-            role=kind,
+            role=role or kind,
             step_key=key,
         )
         async with self.db.connection() as conn:
@@ -1604,7 +1636,7 @@ class TaskRunner:
                 exclude=NO_TASKS,
                 project_id=task["project_id"],
                 question=1,
-                role=kind,
+                role=role or kind,
                 label=title,
                 step_key=f"{key}:finish",
             )
@@ -2062,8 +2094,8 @@ def start_task_tool(tasks: TaskRunner) -> Tool:
                         )
                     project_id = named["id"]
         kind = args.get("kind") or None  # None: the project's default kind
-        if kind not in (None, "auto", "analysis", "general", "swarm"):
-            raise ToolError('kind: "auto", "analysis", "general" or "swarm"')
+        if kind not in (None, "auto", "analysis", "general", "swarm", "development"):
+            raise ToolError('kind: "auto", "analysis", "general", "swarm" or "development"')
         files = args.get("files") or None
         if files is not None and (
             not isinstance(files, list) or not all(isinstance(f, str) for f in files)
@@ -2078,7 +2110,7 @@ def start_task_tool(tasks: TaskRunner) -> Tool:
                 f'about, every one of them ("node:/full/path", at most {FILES_MAX}); give the '
                 "folder only when the goal is about every file in it (a folder is read whole)"
             )
-        if files and ctx.run_id not in tasks.asked_lines:
+        if files and kind != "development" and ctx.run_id not in tasks.asked_lines:
             # Task #89: 98 chats read from 2024 for a period of three weeks, though
             # the description says how to give lines. Asked once per run, naming
             # every long file (run #3132 heard "5 are long" with 3 names, and asked
@@ -2129,12 +2161,15 @@ def start_task_tool(tasks: TaskRunner) -> Tool:
                 },
                 "kind": {
                     "type": "string",
-                    "enum": ["auto", "analysis", "general", "swarm"],
+                    "enum": ["auto", "analysis", "general", "swarm", "development"],
                     "description": "only when the owner named it: analysis (numbers from data "
                     "sources), general (work over texts, notes, files), swarm (only when the "
                     "owner asks for many agents or a swarm on one goal: they work alone from "
-                    "different angles, then check each other's claims) or auto (code "
-                    "chooses); otherwise leave it out and the project's default is used",
+                    "different angles, then check each other's claims), development (when "
+                    "the owner asks to write or change a program, a script or code and wants "
+                    "it built and checked as a task: files is then the one folder it works "
+                    "in, granted for writing) or auto (code chooses); otherwise leave it "
+                    "out and the project's default is used",
                 },
                 "files": {
                     "type": "array",

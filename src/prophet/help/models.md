@@ -18,7 +18,7 @@ Settings → Limits has the **monthly limit** on paid models, in dollars (empty:
 
 ## Roles
 
-Settings → Models chooses the default model and, if you want, a model for each role: plan, checks, step judge, combine, review, report, chat, goal hypotheses, memory, the Agent builder and Lessons (skill fixes from a report you marked 👎). A role left empty uses the default. A project can choose its own models in its Edit. An agent, and each of its stages, can choose its own model on the Agents page; it overrides these for that agent's work only.
+Settings → Models chooses the default model and, if you want, a model for each role: plan, checks, step judge, combine, review, report, chat, goal hypotheses, memory, the Agent builder and Lessons (skill fixes from a report you marked 👎). A role left empty uses the default. A Development task has four roles of its own (Development: plan, steps, review, report); one left empty takes the model of Plan, Checks, Review or Report, so code work can have its own models without changing other tasks. A project can choose its own models in its Edit. An agent, and each of its stages, can choose its own model on the Agents page; it overrides these for that agent's work only.
 
 Under each model is a second field, **If it has no server**: the model used only when no server has the first one (its machine is off or asleep, the server restarts, or you switched the model off). For example a local Qwen first and a Claude model second. The answer then says so in small print ("Answered by …"), and the trace marks the call. If neither has a server, a chat fails after two retries; an agent's stage waits up to about an hour before its case fails.
 

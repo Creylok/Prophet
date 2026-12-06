@@ -23,7 +23,7 @@ the code cites them as `Prophet_v2#NNN`; a bare `#NNN` is an issue or PR here.
    `NNNN_name.sql`; `prophet migrate` refuses an edited one. No schema
    statements outside `src/prophet/migrations/`. The first file,
    `0090_baseline.sql`, is the schema of 1.0.0 (the migrations before it are in
-   Prophet_v2); the next one is `0091`.
+   Prophet_v2); the next one is `0092`.
 5. **Every model call and tool call is traced** (`trace_spans`). Nothing
    an agent does may bypass the trace.
 6. **Model output never acts on its own.** A model chooses among fixed
@@ -126,6 +126,7 @@ service; locally `docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Prophet-test1
 | Tasks: plan, checks, step judge, combine, review, report | `src/prophet/tasks.py` |
 | Task kind General: material in parts, quotes checked in code, Auto choice | `src/prophet/general.py` |
 | Task kind Swarm: many agents on one goal from different angles, a board of their claims, critique rounds, votes counted by code, then the end of Analysis | `src/prophet/swarm.py` |
+| Task kind Development: a script or code in one folder granted for writing, steps accepted by check commands the code runs read-only, review, report; model roles dev_plan / dev_step / dev_review / dev_report (fall back to the general roles) | `src/prophet/develop.py`, `FALLBACK` in `src/prophet/models.py` |
 | General over many files: each read by one form into rows, counted by code (count_rows, show_rows) | `src/prophet/each.py`, `src/prophet/rows.py` |
 | Folders on nodes the owner grants from a chat (read, or read and write); list_files, read_file, make_folder, write_file, edit_file; PDF/.docx/.xlsx read as text on the node | `src/prophet/folders.py`, `node/src/prophet_node/files.py`, `node/src/prophet_node/documents.py` |
 | Shell commands on nodes: run_command in a granted folder, in the node's sandbox (Seatbelt, bubblewrap), off per node until allowed, writing only after the owner's card or an "Always like this" rule; modes Safe / Normal (.env, ~/.config, values masked) / Wild (no sandbox, a card for all but plain reads, 2 h), set in the chat; Auto / Manual per chat (a chip at the right above the message box: Auto runs sandboxed commands and package installs without a card); Python packages in the node's packages folder | `src/prophet/commands.py`, `node/src/prophet_node/commands.py` |

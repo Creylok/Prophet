@@ -1396,7 +1396,7 @@ NUMERIC = re.compile(
     re.IGNORECASE,
 )
 
-KINDS = ("analysis", "general", "swarm")
+KINDS = ("analysis", "general", "swarm", "development")
 
 # What Settings → Task kinds shows; the Auto rule is `choose` below.
 ABOUT = [
@@ -1429,6 +1429,20 @@ ABOUT = [
         "reads the cards and counts the votes, the review re-checks the best-supported",
     },
 ]
+ABOUT.append(
+    {
+        "kind": "development",
+        "name": "Development",
+        "for": "A script or a change to code in one folder granted for writing: build it, "
+        "run it, fix it. Only when you ask for it; Auto never chooses it. Its models: "
+        "Settings → Models, Development roles.",
+        "steps": "plan of steps, each with a check command → steps one by one, writing and "
+        "running code → the code runs each check (a failed one is redone) → test of the "
+        "whole work → review → report",
+        "accepted": "a step is done when its check command exits 0, run by the code "
+        "read-only; the report carries every check's output as it was",
+    }
+)
 AUTO = (
     "Analysis when the project has data sources and the goal asks about numbers or "
     f"periods; General otherwise, and always for a goal over {GOAL_INLINE} characters."

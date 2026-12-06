@@ -374,7 +374,7 @@ class TaskBody(BaseModel):
     goal: str = Field(min_length=10, max_length=200_000)
     project_id: int | None = None
     # Left out: the project's default kind (Analysis without a project).
-    kind: str | None = Field(default=None, pattern=r"^(auto|analysis|general|swarm)$")
+    kind: str | None = Field(default=None, pattern=r"^(auto|analysis|general|swarm|development)$")
     # Files or folders on nodes ("mac:/Users/me/notes"), in folders the owner granted.
     files: list[Annotated[str, Field(max_length=1100)]] | None = Field(default=None, max_length=20)
 
@@ -700,6 +700,7 @@ def create_app(
         runner.builtin.append(tool)
         runner.opt_in.add(tool.name)
     commands = Commands(db, hub, folders)
+    tasks.commands = commands  # a Development task's checks
     runner.builtin.append(command_tool(commands))  # chats, and agents that read files
     runner.opt_in.add(RUN_COMMAND)
     runner.images = Images(folders, llm)

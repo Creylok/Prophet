@@ -425,7 +425,7 @@ def test_a_task_without_a_kind_takes_its_projects_default(make_client):
     task = wait_task(client, r.json()["task_id"])
     assert task["kind"] == "general" and task["kind_reason"] is None
     kinds = client.get("/api/task-kinds").json()
-    assert [k["kind"] for k in kinds["kinds"]] == ["analysis", "general", "swarm"]
+    assert [k["kind"] for k in kinds["kinds"]] == ["analysis", "general", "swarm", "development"]
     assert "Auto" not in kinds
 
 
