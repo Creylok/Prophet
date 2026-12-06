@@ -176,8 +176,8 @@ SQL is kept and the owner can stop or cancel it. It runs with:
   templates), `compute`, `analyze`, `get_query`, `search_past`,
   `search_memory`, `current_time`, `plan` (the run's own list of things to do,
   kept in `runs.state.plan`, shown at the end of the system prompt on every call
-  and in a new generation, and on the run's Live card), `propose_note`,
-  `read_skill` and the rest of
+  and in a new generation, and on the run's Live card; opt-in: chats and stages
+  get it, a task's steps do not), `propose_note`, `read_skill` and the rest of
   `runner.builtin` that is not opt-in. `tools` only narrows node tools;
 - the file tools when the switches are on;
 - its model: the stage's, else the agent's, else the role `check` model (§1

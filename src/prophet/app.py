@@ -121,7 +121,7 @@ from prophet.tasks import (
 )
 from prophet.telegram import SEND_FILE, TelegramGateway, send_file_tool
 from prophet.telegram import is_private_key as telegram_private
-from prophet.tools import BUILTIN, ToolError
+from prophet.tools import BUILTIN, PLAN, ToolError
 from prophet.vault import Vault
 
 
@@ -710,8 +710,9 @@ def create_app(
     for tool in facts.chat_tools():  # the owner's words: only the owner's chats
         runner.builtin.append(tool)
         runner.opt_in.add(tool.name)
+    runner.opt_in.add(PLAN)  # chats and agents' stages: a task's steps have its plan
     runner.chat_also = (
-        FOLDER_TOOLS + FOLDER_WRITE_TOOLS + (builder.NAME, facts.REMEMBER, facts.FORGET_FACT)
+        FOLDER_TOOLS + FOLDER_WRITE_TOOLS + (builder.NAME, facts.REMEMBER, facts.FORGET_FACT, PLAN)
     )
     runner.chat_notes.append(hub.acting_note)
     runner.acting_source = hub.acting_tools  # the owner's chat, each call behind the card
