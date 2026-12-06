@@ -10,7 +10,9 @@ code when the new one fails and the schema did not change. The script writes
 its state to `update.json`, which the page shows.
 
 Only the owner's `/api/release/update` starts it; no model, agent or client
-can (CLAUDE.md, rule 6).
+can (CLAUDE.md, rule 6). The owner's Check now (`/api/release/check`) starts the
+timer's own `prophet-release-check.service` at once; the fetch still runs
+outside the core.
 """
 
 import json
@@ -25,6 +27,7 @@ import prophet
 
 BRANCH = "origin/release"
 UNIT = "prophet-update.service"
+CHECK_UNIT = "prophet-release-check.service"
 
 _HEADING = re.compile(r"^## (.+)$", re.M)
 
@@ -125,10 +128,11 @@ def info() -> dict:
     }
 
 
-def start() -> None:
-    """Start the update outside the core; it restarts the core when it is done."""
+def start(unit: str = UNIT) -> None:
+    """Start the update outside the core; it restarts the core when it is done.
+    With CHECK_UNIT: look for a new release now instead of at the next hour."""
     subprocess.run(  # noqa: S603
-        ["systemctl", "--user", "start", "--no-block", UNIT],  # noqa: S607
+        ["systemctl", "--user", "start", "--no-block", unit],  # noqa: S607
         check=True,
         capture_output=True,
         timeout=10,

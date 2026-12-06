@@ -3324,6 +3324,21 @@ def create_app(
             raise HTTPException(502, f"could not start the update: {exc}") from None
         return {"started": True, "to": now["available"]["version"]}
 
+    @api.post("/release/check")
+    async def api_release_check():
+        """The owner's Check now: the timer's fetch of the release branch runs at once,
+        outside the core (deploy/release-check.sh); the core itself never goes out."""
+        now = await asyncio.to_thread(release.info)
+        if not now["deployed"]:
+            raise HTTPException(409, "not_a_server_install")
+        if (now["update"] or {}).get("state") == "running":
+            raise HTTPException(409, "update_running")
+        try:
+            await asyncio.to_thread(release.start, release.CHECK_UNIT)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise HTTPException(502, f"could not look for releases: {exc}") from None
+        return {"started": True, "checked_at": now["checked_at"]}
+
     @api.post("/nodes/{node_id}/update")
     async def api_node_update(node_id: int):
         """The owner's Update button: the node installs the package this core serves and

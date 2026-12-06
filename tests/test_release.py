@@ -152,3 +152,28 @@ def test_the_update_button_needs_a_server_install_and_a_new_release(
     (state / "update.json").write_text(json.dumps({"state": "running", "to": newer}))
     assert client.post("/api/release/update").json()["detail"] == "update_running"
     assert started == [True]
+
+
+def test_check_now_starts_the_release_check_outside_the_core(
+    make_client, server, tmp_path, monkeypatch
+):
+    clone, _ = server
+    client = make_client(FakeOllama())
+    monkeypatch.setattr(release, "repo", lambda: clone)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    started = []
+    monkeypatch.setattr(release, "start", lambda unit=release.UNIT: started.append(unit))
+
+    assert client.post("/api/release/check").json()["detail"] == "not_a_server_install"
+    unit = tmp_path / "config" / "systemd" / "user" / release.UNIT
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Service]\n")
+    body = client.post("/api/release/check").json()
+    assert body["started"] is True and started == [release.CHECK_UNIT]
+
+    state = tmp_path / "state" / "prophet"
+    state.mkdir(parents=True)
+    (state / "update.json").write_text(json.dumps({"state": "running", "to": "9.0.0"}))
+    assert client.post("/api/release/check").json()["detail"] == "update_running"
+    assert started == [release.CHECK_UNIT]

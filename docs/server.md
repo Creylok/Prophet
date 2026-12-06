@@ -101,8 +101,8 @@ work (models, embeddings, big SQL) still runs on nodes.
 
 ## Updates
 
-Settings, Version shows a new release within an hour, with its CHANGELOG,
-and **Update to …** takes it (README, Releases). By hand: `git pull` in
+Settings, Version shows a new release within an hour (**Check now** looks at
+once: it starts `prophet-release-check.service`), with its CHANGELOG, and **Update to …** takes it (README, Releases). By hand: `git pull` in
 `~/prophet` deploys through a git hook (`deploy/update.sh`). Logs:
 
 ```

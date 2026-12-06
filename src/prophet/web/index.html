@@ -5984,9 +5984,22 @@ async function loadRelease() {
     e.target.disabled = true;
     try { await api("/api/release/update", { method: "POST" }); } catch (err) { e.target.disabled = false; alert(`Could not start the update: ${err.message}`); return; }
     watchRelease(a.version);
-  }, "btn-sm btn-primary") : "");
+  }, "btn-sm btn-primary") : r.deployed && !running ? btn("Check now", (e) => lookForRelease(e.target, r.checked_at), "btn-sm") : "");
   if (running && !releasePolling) watchRelease(u.to);
   return r;
+}
+// Check now: the server's release check runs at once (outside the core); the page
+// waits up to a minute for its fetch to land, then shows what it found.
+async function lookForRelease(button, before) {
+  button.disabled = true; button.textContent = "Looking…";
+  try { await api("/api/release/check", { method: "POST" }); }
+  catch (err) { button.disabled = false; button.textContent = "Check now"; alert(`Could not look for releases: ${err.message}`); return; }
+  for (let i = 0; i < 30; i++) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    let r; try { r = await api("/api/release"); } catch { continue; }
+    if (r.checked_at !== before) break;
+  }
+  loadRelease();
 }
 function watchRelease(to) {
   $("release-line").textContent = `Updating to ${to}…`;
