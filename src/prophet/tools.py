@@ -103,12 +103,73 @@ async def _list_llm_nodes(args: dict, ctx: Any) -> list[dict]:
 
 _NO_ARGS = {"type": "object", "properties": {}, "required": []}
 
+PLAN = "plan"
+PLAN_ITEMS = 12
+PLAN_CHARS = 200
+PLAN_STATUSES = ("todo", "doing", "done")
+
+
+async def _plan(args: dict, ctx: Any) -> dict:
+    """The run's list of things to do, whole each time; the run keeps it
+    (`agent.py`) and shows it to the model on every call, also in a new generation."""
+    items = args["items"]
+    if not 1 <= len(items) <= PLAN_ITEMS:
+        raise ToolError(f"items: 1 to {PLAN_ITEMS} things to do")
+    plan = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {"text", "status"}:
+            raise ToolError('each item: {"text": "...", "status": "todo" | "doing" | "done"}')
+        text, status = item.get("text"), item.get("status", "todo")
+        if not isinstance(text, str) or not text.strip():
+            raise ToolError("text: what to do, in a few words")
+        if status not in PLAN_STATUSES:
+            raise ToolError(f"status: one of {', '.join(PLAN_STATUSES)}")
+        plan.append({"text": " ".join(text.split())[:PLAN_CHARS], "status": status})
+    done = sum(1 for p in plan if p["status"] == "done")
+    return {"plan": plan, "note": f"{done} of {len(plan)} done; the plan is kept for this work"}
+
+
+def plan_text(plan: list[dict]) -> str:
+    """The plan as the model sees it at the end of its instructions."""
+    lines = [f"{i}. [{p['status']}] {p['text']}" for i, p in enumerate(plan, 1)]
+    return (
+        "\n\nYour plan for this work (call plan with the whole list to change it or mark "
+        "progress):\n" + "\n".join(lines)
+    )
+
+
 BUILTIN = [
     Tool(
         "current_time",
         "Current date and time in the owner's time zone (and UTC).",
         _NO_ARGS,
         _current_time,
+    ),
+    Tool(
+        PLAN,
+        "Your plan for work of several steps (a script to write, run and fix; many files): "
+        "3 to 8 things to do, each todo, doing or done. Give the whole list each time; "
+        "update it as you go. It is shown to you on every call and kept when your context "
+        "is renewed. Not needed for a short answer.",
+        {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "description": 'the whole plan: [{"text": "...", "status": "todo"}, ...]',
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "status": {"type": "string", "enum": list(PLAN_STATUSES)},
+                        },
+                        "required": ["text", "status"],
+                    },
+                }
+            },
+            "required": ["items"],
+        },
+        _plan,
     ),
     Tool(
         "list_llm_nodes",

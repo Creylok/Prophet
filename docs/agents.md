@@ -174,7 +174,10 @@ SQL is kept and the owner can stop or cancel it. It runs with:
 - always Prophet's own tools, whatever `tools` says: `query_<source>` for each
   source the project may use (and `template_<source>` for one with query
   templates), `compute`, `analyze`, `get_query`, `search_past`,
-  `search_memory`, `current_time`, `propose_note`, `read_skill` and the rest of
+  `search_memory`, `current_time`, `plan` (the run's own list of things to do,
+  kept in `runs.state.plan`, shown at the end of the system prompt on every call
+  and in a new generation, and on the run's Live card), `propose_note`,
+  `read_skill` and the rest of
   `runner.builtin` that is not opt-in. `tools` only narrows node tools;
 - the file tools when the switches are on;
 - its model: the stage's, else the agent's, else the role `check` model (§1

@@ -51,7 +51,7 @@ from prophet import (
     toolsets,
 )
 from prophet.llm.pool import LLMError, LLMPool, NoNodeAvailable
-from prophet.tools import BUILTIN, Tool, ToolError, validate
+from prophet.tools import BUILTIN, PLAN, Tool, ToolError, plan_text, validate
 from prophet_node.clickhouse import MAX_BATCH, split_sql
 
 log = logging.getLogger("prophet.agent")
@@ -1253,6 +1253,7 @@ class AgentRunner:
         run_checked = False  # and an answer after a program was changed and never run
         question = state.get("question")  # the message the run answers; never cut
         failures: dict[str, int] = {}  # the same call failing the same way, counted
+        plan = state.get("plan") or []  # the model's own list of things to do
 
         async def hand_off(why: str) -> None:
             nonlocal messages, step, limit, handoffs_left, born, empty
@@ -1326,6 +1327,9 @@ class AgentRunner:
                 continue
             step += 1
             sent = context.fit(messages, fits, question)
+            if plan and sent and sent[0]["role"] == "system":
+                # Its plan, always in view, also after a cut or in a new generation.
+                sent = [{**sent[0], "content": sent[0]["content"] + plan_text(plan)}, *sent[1:]]
             started, t0 = datetime.now(UTC), time.monotonic()
             now = self.activity[run_id] = {
                 "kind": "llm",
@@ -1458,6 +1462,13 @@ class AgentRunner:
                 if started_tasks:
                     await asyncio.gather(*started_tasks, return_exceptions=True)
             messages.extend(a for a in answers if a is not None)
+
+            for answer in answers:
+                if isinstance(answer, dict) and answer.get("tool_name") == PLAN:
+                    data = json.loads(answer["content"])
+                    if isinstance(data, dict) and data.get("plan"):
+                        plan = data["plan"]
+                        await self._save(run_id, messages, step, plan=plan)
 
             stuck = None
             for call, answer in zip(calls, answers, strict=False):

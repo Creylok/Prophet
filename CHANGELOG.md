@@ -8,6 +8,10 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Plan: a run may keep its own list of things to do (the `plan` tool, every run); the model
+  sees it at the end of its instructions on every call and in a new generation, and the
+  run's Live card shows "plan 2/5" with the items in its tooltip. No migration.
+
 - Writing code: an answer after a program file was written or edited and never run since
   goes back to the model once, to run it or say why it cannot. edit_file forgives line
   numbers copied from read_file, spaces at line ends and a different indent when the piece is

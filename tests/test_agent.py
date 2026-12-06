@@ -524,3 +524,46 @@ def test_a_program_run_after_its_last_change_or_a_text_file_is_not_sent_back(mak
     assert _not_run([calls(("write_file", "/w/notes.md")), notes]) is None
     shadow = tool("write_file", '{"shadow": true, "would_create": "/w/a.py"}')
     assert _not_run([calls(("write_file", "/w/a.py")), shadow]) is None
+
+
+def test_the_plan_stays_in_view_and_goes_into_a_new_generation(make_client):
+    items = [
+        {"text": "write rename.py", "status": "done"},
+        {"text": "run it on 3 photos", "status": "doing"},
+    ]
+    fake = FakeOllama(
+        replies=[
+            call("plan", items=items),
+            call("current_time"),
+            say("Legacy: " + "the script is written, the test run is still to do. " * 6),
+            say("All renamed."),
+        ]
+    )
+    client = make_client(fake)
+    assert client.put(
+        "/api/settings/limits", json={"chat_steps": 2, "check_generations": 2}
+    ).is_success
+    run_id = client.post("/api/messages", json={"text": "rename my photos"}).json()["run_id"]
+    run = wait_status(client, run_id)
+    assert run["status"] == "done"
+    assert "1 of 2 done" in run["spans"][1]["output"]["note"]
+    # Shown at the end of the instructions on the next call and in the new generation.
+    for chat in (fake.chats[1], fake.chats[3]):
+        system = chat["messages"][0]["content"]
+        assert "1. [done] write rename.py\n2. [doing] run it on 3 photos" in system
+    assert "generation 2" in fake.chats[3]["messages"][-1]["content"]
+
+
+def test_a_bad_plan_is_refused_with_how_to_write_it(make_client):
+    fake = FakeOllama(
+        replies=[
+            call("plan", items=[{"text": "x", "status": "maybe"}]),
+            call("plan", items=[]),
+            say("OK."),
+        ]
+    )
+    client = make_client(fake)
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    errors = [s["error"] for s in run["spans"] if s["kind"] == "tool"]
+    assert "status: one of todo, doing, done" in errors[0]
+    assert "1 to 12" in errors[1]

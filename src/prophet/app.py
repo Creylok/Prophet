@@ -2117,6 +2117,7 @@ def create_app(
                     " (r.state->>'parent_run')::bigint AS parent,"
                     " coalesce(ac.agent_id, sch.agent_id) AS agent_id, cs.case_id, cs.stage_name,"
                     " coalesce((r.state->>'generation')::int, 1) AS generation,"
+                    " r.state->'plan' AS plan,"
                     " (SELECT left(content, 120) FROM messages m WHERE m.run_id = r.id"
                     "  AND m.role = 'user' ORDER BY id LIMIT 1) AS question,"
                     # Steps of its trace that failed: the agent works on, but
