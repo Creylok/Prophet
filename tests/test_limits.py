@@ -31,7 +31,9 @@ def test_limits_have_defaults_and_refuse_wrong_values(make_client):
 def test_the_next_run_uses_the_new_limits(make_client):
     fake = FakeOllama(replies=[call("current_time"), call("current_time"), say("Sum-up.")])
     client = make_client(fake)
-    assert client.put("/api/settings/limits", json={"chat_steps": 2}).is_success
+    assert client.put(
+        "/api/settings/limits", json={"chat_steps": 2, "check_generations": 1}
+    ).is_success
     run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
     assert run["status"] == "failed" and "limit of 2 steps" in run["error"]
 
