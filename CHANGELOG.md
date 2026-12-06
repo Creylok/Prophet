@@ -8,6 +8,12 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Writing code: an answer after a program file was written or edited and never run since
+  goes back to the model once, to run it or say why it cannot. edit_file forgives line
+  numbers copied from read_file, spaces at line ends and a different indent when the piece is
+  still found once, shows the file's nearest lines when it is not, and returns the changed
+  lines numbered. No migration; nodes need the Update.
+
 - Chat: a long answer (a script written, run and fixed) no longer ends at "Steps per answer":
   it hands a legacy to a fresh generation, as a task's step does, up to "Generations per
   check". A legacy after work on files names the files, what works and the last error. The

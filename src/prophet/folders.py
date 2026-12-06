@@ -770,9 +770,12 @@ def tools(folders: Folders) -> list[Tool]:
         Tool(
             "edit_file",
             "Change one piece of a text file in a folder the owner granted for writing: "
-            "old, copied exactly from the file (read it first, without the line numbers) "
-            "and found there exactly once, becomes new. Give a few lines around the piece "
-            "if it is found more than once. The node keeps the old version.",
+            "old, copied from the file (read it first) and found there exactly once, "
+            "becomes new. Line numbers copied from read_file, spaces at line ends and a "
+            "different indent are forgiven when the piece is still found once. Give a few "
+            "lines around the piece if it is found more than once. The result shows the "
+            "changed lines with their numbers, so there is no need to read the file again. "
+            "The node keeps the old version.",
             {
                 "type": "object",
                 "properties": {

@@ -184,6 +184,10 @@ SQL is kept and the owner can stop or cancel it. It runs with:
   stops there with error "stuck: …" and writes its last answer without tools
   (`agent.STUCK`); a call that fails differently is progress and counts anew.
   The same holds for chat runs and task steps.
+  An answer that ends work on a program file (`agent.PROGRAM_SUFFIXES`) the run
+  wrote or edited, with no command exiting 0 after that write, goes back to the
+  model once (`agent.NOT_RUN`), when the run has run_command; a shadow write
+  does not count.
 
 The prompt (`cases.STAGE`) gives the agent's name and description, the case
 number and its note ("started because: …"), the plan, every earlier stage's
