@@ -1,6 +1,6 @@
 [project]
 name = "prophet-node"
-version = "1.2.0"
+version = "1.2.1"
 description = "prophet-node: lends a machine's tools (MCP servers, SQL sources, files) to a Prophet core"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
