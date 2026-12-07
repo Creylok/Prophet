@@ -853,6 +853,8 @@ class TaskRunner:
         reason = None
         if not files and kind in (None, "auto"):
             files = await self.named_files(goal)  # "read /root/chats" with no files given
+        if files and kind in (None, "auto") and general.NAMED_DEVELOPMENT.search(goal):
+            kind, reason = "development", "the goal names a Development task"
         if kind == "development":
             material = await self._workspace(files)
         else:

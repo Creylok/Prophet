@@ -545,6 +545,36 @@ def test_an_answer_naming_a_task_that_does_not_exist_goes_back_once(make_client,
     assert len(fake.chats) == 4  # the answer about task #1 went out as it was
 
 
+def test_an_answer_that_calls_an_ended_task_running_goes_back_once(make_client, monkeypatch):
+    """The TestDev chat said "task #116 is already running" of a cancelled task."""
+    fake = FakeOllama(
+        replies=[
+            say("Задача #1 уже запущена и выполняется в фоне."),
+            call("start_task", goal="Build it again"),
+            say("Task #2 started."),
+        ]
+    )
+    client = make_client(fake)
+
+    async def no_work(task_id, resuming=False):
+        pass
+
+    monkeypatch.setattr(client.app.state.tasks, "_drive", no_work)
+    r = client.post("/api/tasks", json={"goal": "Build the funnel"})
+    assert r.is_success, r.text
+    task_id = r.json()["task_id"]
+    assert client.post(f"/api/tasks/{task_id}/cancel").is_success
+    run_id = client.post("/api/messages", json={"text": "build it"}).json()["run_id"]
+    deadline = time.monotonic() + 5
+    while client.get(f"/api/runs/{run_id}").json()["status"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    sent = fake.chats[1]["messages"][-1]["content"]
+    assert sent.startswith("Your answer says task #1 is running, but it is not")
+    assert "cancelled" in sent
+    assert len(client.get("/api/tasks").json()) == 2
+
+
 def test_a_task_needs_a_model_and_a_sign_in(make_client):
     client = make_client(FakeOllama(), model=None)
     assert client.post("/api/tasks", json={"goal": "Find early signs"}).status_code == 409

@@ -75,6 +75,8 @@ def test_the_seatbelt_profile_hides_the_home_and_keeps_writes_in(home):
     write = commands.seatbelt_profile(root, tmp, home, True, True, [])
     assert f'(allow file-write* (subpath "{root}"))' in write
     assert '(regex #"/\\.git/hooks/")' in write and "(deny network*)" not in write
+    # macOS's bash 3.2 writes a here document in /var/tmp or /tmp (task #116).
+    assert '(regex #"^/private/var/tmp/sh-thd")' in read
     # Seatbelt's regex has no optional groups or alternation: they match nothing.
     for profile in (read, write):
         for rule in re.findall(r'#"([^"]*)"', profile):

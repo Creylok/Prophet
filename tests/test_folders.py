@@ -256,7 +256,7 @@ def test_a_general_task_reads_files_on_a_node_as_its_material(
     assert "- F1: mac:docs/plan.md (" in step and "- F2: mac:a.txt (" in step
     assert "- F3: mac:image.png (picture) (" in step
     assert "F3 (mac:image.png (picture)). No step read these parts." in task["report"]
-    assert "mac:app.min.css (machine-made: 3001 characters a line)" in task["report"]
+    assert "/notes/app.min.css (machine-made: 3001 characters a line)" in task["report"]
     assert "Treat these numbers as unproven" not in task["report"]  # code's own notes
 
 

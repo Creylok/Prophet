@@ -8,6 +8,25 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.8
+
+- Commands on a Mac node: a here document (`python3 - <<'EOF'`) works in the sandbox. macOS's
+  /bin/bash 3.2 writes it to a file of its own in /var/tmp or /tmp, whatever TMPDIR says;
+  the sandbox now lets it write only those files (`sh-thd…`) (task #116). Nodes need Update.
+
+- Chat: an answer that says a task is running while it has ended (done, failed, cancelled)
+  goes back to the model once, like one that names a task that does not exist (the TestDev
+  chat called the cancelled #116 running and started nothing).
+
+- Tasks: a goal that names a Development task ("задачу Development", "a Development task")
+  with a folder is a Development task, from As task too (#117 ran as General). A folder's
+  hidden files (.DS_Store, .git) are not a task's material, and a folder with nothing to read
+  no longer fails the task; files left out are named with their folder.
+
+Migrations: none.
+
+After updating: Nodes → Update on every Mac node.
+
 ## 1.2.7
 
 - Runs keep their prompt the same from call to call, so llama.cpp, Ollama and vLLM reuse
