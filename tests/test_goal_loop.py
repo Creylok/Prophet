@@ -145,13 +145,16 @@ def test_the_loop_checks_proposes_and_watches(live, tmp_path, monkeypatch, datab
     a_week_passes()
     h = wait_until(lambda: (x := hyp())["status"] == "faded" and x, timeout=30)
     assert [w["said"] for w in h["watch"]] == ["confirmed", "refuted", "refuted"]
-    with psycopg.connect(database_url) as conn:
-        assert (
-            conn.execute(
+
+    def said_no_longer_holds():
+        # The status turns faded first and the message is written right after it.
+        with psycopg.connect(database_url) as conn:
+            return conn.execute(
                 "SELECT count(*) FROM messages WHERE content LIKE %s", ("%no longer holds%",)
             ).fetchone()[0]
-            == 1
-        )
+
+    wait_until(lambda: said_no_longer_holds() >= 1, timeout=30)
+    assert said_no_longer_holds() == 1
     runs = len(ch.seen)
     a_week_passes()  # a faded check is not watched any more
     with pytest.raises(AssertionError):

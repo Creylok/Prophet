@@ -516,3 +516,12 @@ def test_a_call_without_node_takes_the_machine_of_the_granted_folder():
         of("/Users/me/Work/test_dev/x")
     with pytest.raises(ToolError, match=r"in no granted folder.*mac:/Users/me/Work/test_dev"):
         of("/home/me/database")
+
+
+def test_a_silent_timeout_points_at_a_loop_not_a_longer_timeout():
+    from prophet.commands import timed_out_note
+
+    silent = timed_out_note({"output": "", "output_bytes": 0, "timed_out": True}, 300)
+    assert "no output at all" in silent and "will not help" in silent
+    talking = timed_out_note({"output": "row 1\n", "output_bytes": 6, "timed_out": True}, 300)
+    assert "longer timeout or less work" in talking and "no output" not in talking

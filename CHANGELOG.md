@@ -8,6 +8,19 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.10
+
+- Development tasks: their runs get short code rules instead of the chat's SQL and memory
+  rules (citing query numbers, compute, search_memory), which were noise on every step.
+
+- Commands: one stopped at its timeout with no output at all is told it most likely loops
+  or waits, and to try a small input, print progress or limit its loops, instead of "give a
+  longer timeout" (task #120 sat 300 s silent on an endless loop).
+
+Migrations: none.
+
+After updating: nothing more (the core only).
+
 ## 1.2.9
 
 - Runs: a file changed by write_file or edit_file starts the "failed 3 times the same way"
