@@ -117,6 +117,15 @@ def test_without_write_nothing_is_written(home):
 
 
 @needs_sandbox
+def test_python_compiles_in_a_read_only_folder(home):
+    """Task #115: `python3 -m py_compile` wrote __pycache__ in the folder and failed."""
+    (home / "Work" / "notes" / "ok.py").write_text("x = 1\n")
+    out = run(home, "python3 -m py_compile ok.py && python3 -c 'import ok'")
+    assert out["exit_code"] == 0, out
+    assert not (home / "Work" / "notes" / "__pycache__").exists()
+
+
+@needs_sandbox
 def test_with_write_the_folder_changes_with_a_snapshot_and_a_list(home):
     project = home / "Work" / "notes"
     out = run(home, "echo new > b.txt && echo more >> a.txt && rm -r sub", write=True)
