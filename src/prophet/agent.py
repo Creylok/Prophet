@@ -168,6 +168,21 @@ NO_SUCH_TASK = (
 )
 # "task #6", "задачу #6", "задача № 6": the number of a task an answer names.
 TASK_NUMBER = re.compile(r"(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)", re.IGNORECASE)
+# Given to the model after an answer that says a task is running while it has
+# ended (the TestDev chat said "task #116 is already running" of a cancelled
+# task, and started none).
+NOT_RUNNING = (
+    "Your answer says task #{n} is running, but it is not: its status is {status}. If the "
+    "owner wants the work done, call start_task now and give the number it returns; "
+    "otherwise tell the owner plainly what became of task #{n}."
+)
+# "task #116 is already running", "задача #116 уже выполняется", "выполняется задача #116".
+_RUNNING = r"(?:запущен\w*|выполня\w*|ид[её]т|работает|running|in progress|underway)"
+TASK_RUNNING = re.compile(
+    rf"(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)[^.\n]{{0,60}}?{_RUNNING}"
+    rf"|{_RUNNING}[^.\n]{{0,30}}?(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)",
+    re.IGNORECASE,
+)
 
 # Given to the model after a chat answer with result numbers no tool gave
 # (run #2788 told the owner "97 files, 3335 messages"; its command gave 98 and 3212).
@@ -1569,7 +1584,9 @@ class AgentRunner:
                 missing = await self._missing_task(reply["content"])
                 if missing is not None:
                     named_checked = True
-                    messages.append({"role": "user", "content": NO_SUCH_TASK.format(n=missing)})
+                    n, status = missing
+                    said = NOT_RUNNING if status else NO_SUCH_TASK
+                    messages.append({"role": "user", "content": said.format(n=n, status=status)})
                     await self._save(run_id, messages, step)
                     continue
 
@@ -1596,17 +1613,26 @@ class AgentRunner:
                 await self._answer(run_id, reply["content"])
                 return
 
-    async def _missing_task(self, text: str) -> int | None:
-        """The first task number the text names that is not a task, if any."""
+    async def _missing_task(self, text: str) -> tuple[int, str | None] | None:
+        """The first task the text names wrongly, if any: (number, None) for a
+        number that is not a task, (number, its status) for a task the text
+        calls running that is not."""
         numbers = sorted({int(n) for n in TASK_NUMBER.findall(text or "") if len(n) < 10})
         if not numbers:
             return None
         async with self.db.connection() as conn:
             found = await (
-                await conn.execute("SELECT id FROM tasks WHERE id = ANY(%s)", (numbers,))
+                await conn.execute("SELECT id, status FROM tasks WHERE id = ANY(%s)", (numbers,))
             ).fetchall()
-        known = {r["id"] for r in found}
-        return next((n for n in numbers if n not in known), None)
+        known = {r["id"]: r["status"] for r in found}
+        missing = next((n for n in numbers if n not in known), None)
+        if missing is not None:
+            return missing, None
+        for m in TASK_RUNNING.finditer(text or ""):
+            n = int(m.group(1) or m.group(2))
+            if known.get(n) not in (None, "running"):
+                return n, known[n]
+        return None
 
     async def _legacy(
         self,
