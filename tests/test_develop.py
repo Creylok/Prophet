@@ -183,6 +183,55 @@ def test_a_review_that_asks_for_fixes_gets_one_round_of_them(make_client):
     assert "which of the reviewer's problems are fixed" in fake.chats[4]["messages"][-1]["content"]
 
 
+def test_a_check_the_step_shows_broken_is_rewritten_by_the_planner(make_client):
+    """Task #114: the plan's check wrote `seq 30>s` in the read-only workspace."""
+    one = json.dumps(
+        {"steps": [{"title": "Diff", "instructions": "x", "check": "seq 30>s && ./d s s"}]}
+    )
+    fake = FakeOllama(
+        models=("qwen:27b", "coder:32b"),
+        replies=[
+            say(one),
+            say("Check broken: the check writes s in a read-only folder.\nResult: d works."),
+            say('{"check": "seq 30 > $TMPDIR/s && ./d $TMPDIR/s $TMPDIR/s"}'),
+            say("Result: Works: diff. Problems: none.\nVerdict: done"),
+            say("Built d."),
+        ],
+    )
+    client, tasks = _client(make_client, fake, [fail("s: Read-only file system"), ok(), ok()])
+    assert client.put("/api/settings/models", json={"dev_plan": "coder:32b"}).is_success
+    r = client.post(
+        "/api/tasks", json={"goal": "write a diff", "kind": "development", "files": ["mac:/w"]}
+    )
+    assert r.is_success, r.text
+    task = wait_task(client, r.json()["task_id"])
+    assert task["status"] == "done", task
+    # The planner's model looked at the check, with read-only tools.
+    assert fake.chats[2]["model"] == "coder:32b"
+    assert "Read-only file system" in fake.chats[2]["messages"][-1]["content"]
+    assert "write_file" not in tool_names(fake.chats[2])
+    assert [c[2] for c in tasks.commands.ran] == [
+        "seq 30>s && ./d s s",
+        "seq 30 > $TMPDIR/s && ./d $TMPDIR/s $TMPDIR/s",
+        "seq 30 > $TMPDIR/s && ./d $TMPDIR/s $TMPDIR/s",  # the test is the last check
+    ]
+    assert "replaced the check `seq 30>s && ./d s s`" in task["report"]
+    steps = {s["position"]: s for s in task["steps"]}
+    assert steps[1]["status"] == "done" and "$TMPDIR/s" in steps[1]["instructions"]
+
+
+def test_a_check_is_looked_at_only_when_the_step_says_it_is_broken():
+    assert develop.check_broken("x\nCheck broken: writes in the workspace")
+    assert not develop.check_broken("Result: the check fails, my code is wrong")
+    assert develop.parse_check('```json\n{"check": "make t"}\n```') == "make t"
+    assert develop.parse_check("I think it is fine") is None
+    assert develop.parse_check('{"check": ""}') is None
+
+
+def test_a_plan_measures_every_measurable_requirement():
+    assert "requirement no check" in develop.PLAN and "timeout 10" in develop.PLAN
+
+
 def test_the_verdict_is_the_reviews_last():
     assert develop.needs_fix("Problems: x.\nVerdict: fix")
     assert develop.needs_fix("**Verdict:** FIX")
