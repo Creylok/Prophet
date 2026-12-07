@@ -128,3 +128,15 @@ def test_one_local_answer_takes_at_most_three_quarters_of_the_context():
     assert output_max(65536) == 49152 > 43600
     assert output_max(16384) == 12288 and output_max(1024) == 1024
     assert STREAM_TIMEOUT.read < 600
+
+
+def test_a_local_answer_stops_where_the_context_runs_out():
+    """1.2.5, task #114: a long prompt leaves less than three quarters for the answer."""
+    from prophet.llm.pool import output_max, prompt_tokens
+
+    assert output_max(65536, 30_000) == 65536 - 30_000 - 512
+    assert output_max(65536, 500) == 49152  # a short prompt: three quarters
+    assert output_max(16384, 50_000) == 1024  # never less than this
+    picture = [{"role": "user", "content": "look", "images": ["A" * 100_000]}]
+    assert prompt_tokens(picture) < 50
+    assert prompt_tokens([{"role": "user", "content": "x" * 2000}]) > 1000
