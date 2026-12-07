@@ -71,7 +71,7 @@ run_command and path {path}) to see what is there.
 Plan the work as at most {max_steps} steps done one after another. Each step \
 makes one part work and has a check: one shell command, run in the workspace \
 after the step, that exits 0 only when that part works (a test, the program \
-run on a small example with its output checked, python3 -m py_compile for a \
+run on a small example with its output checked, a syntax check for a \
 start). A check runs read-only: it must not write files in the workspace, \
 need the network or wait for input, and it ends within a few minutes. Only \
 $TMPDIR is writable, a private folder that is emptied after: write test \
@@ -87,7 +87,7 @@ measures is not met.
 {skills}
 Answer with JSON only, no explanations, for example:
 {{"steps": [{{"title": "short", "instructions": "what to build and how", \
-"check": "python3 -m py_compile rename.py"}}], "test": "python3 rename.py \
+"check": "python3 rename.py --help"}}], "test": "python3 rename.py \
 --dry-run samples | grep -q 'IMG_1.jpg -> 2026-01-02'"}}
 """
 

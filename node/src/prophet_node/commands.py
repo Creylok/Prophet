@@ -358,6 +358,10 @@ def _env(
         "GIT_PAGER": "cat",
         "GIT_TERMINAL_PROMPT": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
+        # py_compile writes its .pyc whatever PYTHONDONTWRITEBYTECODE says, and a
+        # read-only folder refuses it (task #115): Python's caches go to the
+        # command's temporary folder, never into the owner's folders.
+        "PYTHONPYCACHEPREFIX": f"{tmp}/pycache",
         **({"XDG_CONFIG_HOME": str(home / ".config")} if normal else {}),
         # pip installs into the packages folder (a user install), Homebrew's and
         # Debian's "externally managed" Python included: the system stays read
