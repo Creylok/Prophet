@@ -36,9 +36,9 @@ def test_a_correction_reaches_the_steps_that_start_after_it(make_client):
         prompt = chat["messages"][1]["content"]
         assert "The owner corrected this task" in prompt and "- Count only November." in prompt
     # A local model's answer always streams (#19), unwatched for a task's steps;
-    # one answer is capped at a quarter of the context.
+    # one answer is capped at three quarters of the context.
     assert fake.streamed >= len(fake.chats)  # the step judge's calls too
-    assert all(c["options"]["num_predict"] == c["options"]["num_ctx"] // 4 for c in fake.chats)
+    assert all(c["options"]["num_predict"] == c["options"]["num_ctx"] * 3 // 4 for c in fake.chats)
 
     # A task that has ended takes no more corrections.
     late = client.post(f"/api/tasks/{task_id}/correct", json={"text": "Also October."})

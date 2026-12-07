@@ -45,18 +45,18 @@ NO_PS_TTL = 600.0  # seconds before an OpenAI-compatible server without /api/ps 
 TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=30.0, pool=5.0)
 # A local model's answer always comes as a stream (#19): a call waits at most
 # STALL seconds for the next piece (the first one after reading the prompt), not
-# 600 for the whole answer, and an answer that keeps going stops at OUTPUT_MAX
-# tokens (thinking included, at most a quarter of the context): it comes back
-# cut, and the run asks for a shorter one (agent.CUT_ANSWER). Task #114: two
-# 10-minute calls in a row gave nothing.
+# 600 for the whole answer, and an answer that keeps going stops at three
+# quarters of the context (thinking included): it comes back cut, and the run
+# asks for a shorter one (agent.CUT_ANSWER). Task #114: two 10-minute calls in
+# a row gave nothing, and a good one took 43,600 tokens (8 min) of a 64k context.
 STALL = 300.0
 STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=STALL, write=30.0, pool=5.0)
-OUTPUT_MAX = 16384
+OUTPUT_SHARE = 0.75
 
 
 def output_max(num_ctx: int) -> int:
     """Tokens one answer of a local model may take."""
-    return max(1024, min(OUTPUT_MAX, num_ctx // 4))
+    return max(1024, int(num_ctx * OUTPUT_SHARE))
 
 
 ANTHROPIC_VERSION = "2023-06-01"

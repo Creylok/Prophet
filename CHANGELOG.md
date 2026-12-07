@@ -12,7 +12,7 @@ renames that heading to its version.
 
 - Models: every call to a local model (Ollama, OpenAI-compatible) streams, so a call waits
   at most 5 minutes for the next piece instead of 10 for the whole answer, and one answer
-  stops at a quarter of the context (16384 tokens at 64k): a runaway answer comes back cut
+  stops at three quarters of the context (49152 tokens at 64k): a runaway answer comes back cut
   and the run asks for a shorter one (#19, task #114). No migration.
 
 Migrations: none.

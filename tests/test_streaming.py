@@ -120,11 +120,11 @@ def test_streamed_tool_calls_and_usage_are_put_together():
     assert claude["usage"] == {"input_tokens": 9, "output_tokens": 4}
 
 
-def test_one_local_answer_takes_at_most_a_quarter_of_the_context():
-    """#19: a runaway answer stops and comes back cut, instead of a 10-minute wait."""
-    from prophet.llm.pool import OUTPUT_MAX, STREAM_TIMEOUT, output_max
+def test_one_local_answer_takes_at_most_three_quarters_of_the_context():
+    """#19: a runaway answer stops and comes back cut, instead of a 10-minute wait;
+    a long good one (task #114: 43,600 tokens of 64k) still fits."""
+    from prophet.llm.pool import STREAM_TIMEOUT, output_max
 
-    assert output_max(65536) == 16384 == OUTPUT_MAX
-    assert output_max(16384) == 4096 and output_max(2048) == 1024
-    assert output_max(262144) == OUTPUT_MAX
+    assert output_max(65536) == 49152 > 43600
+    assert output_max(16384) == 12288 and output_max(1024) == 1024
     assert STREAM_TIMEOUT.read < 600
