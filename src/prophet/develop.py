@@ -105,8 +105,12 @@ Your step, {k} of {n}: {title}
 When you are done, the code runs this check in the workspace, read-only \
 (only $TMPDIR is writable there): `{check}`. It must exit 0. Run it \
 yourself first, and run what you write: fix what fails before you answer. \
-Keep the earlier steps working. End with an answer starting with the word \
-"Result": what you made or changed (files), how it is run, and the check's last output."""
+Keep the earlier steps working. The check is fixed by the plan: if it fails \
+for a reason in the check itself or its sandbox and not in your files (your \
+code works when you run it another way), do not try to get around the \
+sandbox; stop and say so in your answer, with what shows it. End with an \
+answer starting with the word "Result": what you made or changed (files), \
+how it is run, and the check's last output."""
 
 REDO = """
 
@@ -114,7 +118,8 @@ REDO = """
 The code ran the check after your work and it failed (exit {code}):
 {output}
 Fix it: find the cause, change the files, run the check yourself until it \
-passes. Try {attempt} of {attempts}."""
+passes. If the cause is in the check itself and not in your files, say so \
+with what shows it, and stop. Try {attempt} of {attempts}."""
 
 STEP_FINISH = (
     "Tools are no longer available. From what was done above, write the result of this "

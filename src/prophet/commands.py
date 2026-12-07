@@ -864,10 +864,34 @@ async def _ask_owner(commands, node, root, real, command, why, ctx, write, netwo
     return [f"The owner's note: {got['note']}"] if got.get("note") else []
 
 
+def _inside_path(path: str, root: str) -> bool:
+    root = root.rstrip("/") or "/"
+    return path == root or path.startswith(root if root == "/" else root + "/")
+
+
+async def _node_of(commands: Commands, path: str) -> tuple[str, str]:
+    """The node a call left out (#16), and the path: "node:/path" is taken apart,
+    else the one node whose granted folder holds the path. Else a ToolError that
+    names the granted folders."""
+    grants = await commands.folders.granted()
+    head, sep, rest = path.partition(":")
+    if sep and head in {g["node"] for g in grants}:
+        return head, rest
+    nodes = {g["node"] for g in grants if _inside_path(path, g["path"])}
+    if len(nodes) == 1:
+        return nodes.pop(), path
+    folders = ", ".join(f"{g['node']}:{g['path']}" for g in grants) or "none"
+    why = "several machines have it" if nodes else "it is in no granted folder"
+    raise ToolError(f"node: which machine runs it ({why}; granted folders: {folders})")
+
+
 def tool(commands: Commands) -> Tool:
     async def run_command(args: dict, ctx) -> dict:
-        node_name = _text(args.get("node"), "node", 64)
         path = _text(args.get("path"), "path", 1000)
+        if args.get("node") is not None:
+            node_name = _text(args.get("node"), "node", 64)
+        else:
+            node_name, path = await _node_of(commands, path)
         command = args.get("command")
         if not isinstance(command, str) or not command.strip() or len(command) > COMMAND_CHARS:
             raise ToolError(f"command: the shell command, at most {COMMAND_CHARS} characters")
@@ -1040,7 +1064,7 @@ def tool(commands: Commands) -> Tool:
                     ),
                 },
             },
-            "required": ["node", "path", "command"],
+            "required": ["path", "command"],
         },
         run_command,
     )
