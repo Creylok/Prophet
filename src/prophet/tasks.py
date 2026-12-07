@@ -1475,7 +1475,9 @@ class TaskRunner:
         room = int(context.budget(await self.runner.llm.context_size(model)) * JUDGE_SHARE)
         shown = _cut(result, max(RESULT_MIN_CHARS, room // 3))
         queries, traps = _judge_queries(own, cited, room - len(shown))
-        system = await self.runner.system_prompt(task["project_id"])
+        system = await self.runner.system_prompt(
+            task["project_id"], code=task.get("kind") == "development"
+        )
         system += skills.prompt_part(given, tools=False)
         prompt = JUDGE.format(
             goal=task["goal"],
@@ -1560,7 +1562,9 @@ class TaskRunner:
                 # A kind whose steps work like another kind's takes that kind's role skills.
                 task_kind=task.get("skill_kind") or task.get("kind", "analysis"),
             )
-        system = await self.runner.system_prompt(task["project_id"])
+        system = await self.runner.system_prompt(
+            task["project_id"], code=task.get("kind") == "development"
+        )
         system += skills.prompt_part(given, tools=use_tools)
         prompt += await self._corrections(task["id"])
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]

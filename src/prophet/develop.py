@@ -424,7 +424,7 @@ async def recheck(runner, task: dict, what: str, check: str, out: dict, result: 
         output=shown(out),
         result=_cut(result, lim.get("result_chars", 4000)),
     )
-    system = await runner.runner.system_prompt(task["project_id"])
+    system = await runner.runner.system_prompt(task["project_id"], code=True)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     key = runner._key(task, f"recheck:{what}")
     run_id = await runner._saved_run(task, key) or await runner.runner.start(

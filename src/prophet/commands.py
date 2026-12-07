@@ -247,6 +247,27 @@ TWO_WORDS = {
 log = logging.getLogger("prophet.commands")
 
 
+def timed_out_note(out: dict, timeout: int) -> str:
+    """What to tell the model about a command stopped at its timeout. With no
+    output at all a longer timeout rarely helps: the program most likely loops
+    or waits (task #120 sat 300 s silent on an endless loop and was told to
+    give a longer timeout)."""
+    printed = out.get("output_bytes")
+    if printed is None:
+        printed = len(str(out.get("output") or "").strip())
+    if not printed:
+        return (
+            f"stopped after {timeout} s with no output at all: the program most likely "
+            "loops forever or waits for something, so a longer timeout will not help; run "
+            "it on a small input, print progress with flush=True, or put a limit on its "
+            "loops to see where it stops"
+        )
+    return (
+        f"stopped after {timeout} s: give a longer timeout or less work, or print "
+        "progress to see where it stops"
+    )
+
+
 def binary(text) -> bool:
     """True when command output is binary data rather than text: a tenth of it
     is characters that do not show (NUL, other control characters, bytes that
@@ -1011,7 +1032,7 @@ def tool(commands: Commands) -> Tool:
                 "write it to a file and read that"
             )
         if out.get("timed_out"):
-            out_note.append(f"stopped after {timeout} s: give a longer timeout or less work")
+            out_note.append(timed_out_note(out, timeout))
         if out_note:
             out["note"] = "; ".join(out_note)
         return out

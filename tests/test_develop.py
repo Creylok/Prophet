@@ -114,6 +114,9 @@ def test_a_development_task_redoes_a_step_until_its_check_passes(make_client):
     step = fake.chats[1]
     assert {"write_file", "edit_file", "run_command", "read_file"} <= tool_names(step)
     assert "start_task" not in tool_names(step)
+    # Code work gets the code rules, not the SQL and memory rules of the chat.
+    rules = step["messages"][0]["content"]
+    assert "working on code" in rules and "query number" not in rules
     redo = fake.chats[3]["messages"][-1]["content"]
     assert "failed (exit 1)" in redo and "NameError: main" in redo and "Try 2 of 2" in redo
     # The report ends with the checks as the code ran them.
