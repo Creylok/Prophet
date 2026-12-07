@@ -8,6 +8,18 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.6
+
+- Commands on a node: Python's caches go to the command's temporary folder
+  (PYTHONPYCACHEPREFIX), so `python3 -m py_compile` and imports work in a read-only folder,
+  a Development check included, and no __pycache__ is left in the owner's folders (task
+  #115). Development's plan prompt no longer gives py_compile as an example check. No
+  migration; nodes need Update.
+
+Migrations: none.
+
+After updating: Nodes → Update on every node (the command change is in the node).
+
 ## 1.2.5
 
 - Runs that write files: an answer cut off by its length keeps the tools, and the model is
