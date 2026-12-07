@@ -8,6 +8,27 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.5
+
+- Runs that write files: an answer cut off by its length keeps the tools, and the model is
+  told to think less and make one small change at a time with edit_file (task #114: the fix
+  step thought until it was cut, then wrote a result without editing anything). The owner's
+  chat does this once it has written a file. No migration.
+
+- Models: a local model's answer takes at most what the prompt leaves of the context (and
+  still at most three quarters of it), so a long prompt and a long answer no longer
+  overflow it. No migration.
+
+- Development: a step that shows its check is broken ends with "Check broken:"; the plan's
+  model (Development: plan) looks at the check once and may give a corrected one, which the
+  code runs at once; the report names the replaced check (task #114: `seq 30>s` in a
+  read-only check). The plan checks every measurable requirement of the goal (speed, memory,
+  size, format) on an input of that size. No migration.
+
+Migrations: none.
+
+After updating: nothing more (no node changes).
+
 ## 1.2.4
 
 - Models: every call to a local model (Ollama, OpenAI-compatible) streams, so a call waits
