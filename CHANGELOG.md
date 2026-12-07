@@ -8,6 +8,13 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.11
+
+- Development tasks: their runs no longer get the owner's general notes (lamps, remotes), only the project's memory: noise for code.
+
+Migrations: none.
+After updating: nothing more (the core only).
+
 ## 1.2.10
 
 - Development tasks: the plan says how, not only what. It starts with a design (files,
