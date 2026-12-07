@@ -147,6 +147,50 @@ def test_a_check_that_keeps_failing_is_reported_as_failed(make_client):
     assert steps[1]["status"] == "failed"
 
 
+def test_a_review_that_asks_for_fixes_gets_one_round_of_them(make_client):
+    """Task #111: the review found the page ignored the data, and the task ended there."""
+    one = json.dumps(
+        {"steps": [{"title": "Tree", "instructions": "x", "check": "true"}], "test": "make t"}
+    )
+    fake = FakeOllama(
+        models=("qwen:27b", "coder:32b"),
+        replies=[
+            say(one),
+            say("Result: tree.py written."),
+            say(
+                "Result: Works: tests. Problems: tree.py:40 the page ignores TREE_DATA.\n"
+                "Verdict: fix"
+            ),
+            say("Result: the page draws TREE_DATA now; make t passes."),
+            say("Built tree.py; the review's problem is fixed."),
+        ],
+    )
+    client, tasks = _client(make_client, fake, [ok(), ok(), ok("all good")])
+    assert client.put("/api/settings/models", json={"dev_step": "coder:32b"}).is_success
+    r = client.post(
+        "/api/tasks", json={"goal": "draw a tree page", "kind": "development", "files": ["mac:/w"]}
+    )
+    assert r.is_success, r.text
+    task = wait_task(client, r.json()["task_id"])
+    assert task["status"] == "done", task
+    assert [c["model"] for c in fake.chats][3] == "coder:32b"
+    fix = fake.chats[3]["messages"][-1]["content"]
+    assert "the page ignores TREE_DATA" in fix and "`make t`" in fix
+    assert [c[2] for c in tasks.commands.ran] == ["true", "make t", "make t"]
+    steps = {s["position"]: s for s in task["steps"]}
+    assert steps[3]["title"] == develop.FIX_TITLE and steps[4]["kind"] == "report"
+    assert "after the fixes `make t`: passed" in task["report"]
+    assert "which of the reviewer's problems are fixed" in fake.chats[4]["messages"][-1]["content"]
+
+
+def test_the_verdict_is_the_reviews_last():
+    assert develop.needs_fix("Problems: x.\nVerdict: fix")
+    assert develop.needs_fix("**Verdict:** FIX")
+    assert not develop.needs_fix("Problems: none.\nVerdict: done")
+    assert not develop.needs_fix("Verdict: fix? No.\nVerdict: done")
+    assert not develop.needs_fix("Problems: none.")
+
+
 def test_a_development_task_needs_one_folder_granted_for_writing(make_client):
     client, _ = _client(make_client, FakeOllama(), [])
     for files, error in [
