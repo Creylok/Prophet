@@ -487,3 +487,32 @@ def test_an_agent_with_commands_on_writes_without_a_card_and_the_network_asks(
     # Off: its stages get no run_command.
     core.http.put(f"/api/agents/{agent_id}", json={"commands": "off"})
     assert core.http.get(f"/api/agents/{agent_id}").json()["commands"] == "off"
+
+
+def test_a_call_without_node_takes_the_machine_of_the_granted_folder():
+    """#16: the model often leaves out node; the path names the machine."""
+    import asyncio
+
+    from prophet.commands import _node_of
+    from prophet.tools import ToolError
+
+    grants = [
+        {"node": "mac", "path": "/Users/me/Work/test_dev"},
+        {"node": "prophet", "path": "/home/me/data"},
+        {"node": "prophet", "path": "/Users/me/Work"},
+    ]
+
+    class Folders:
+        async def granted(self, node=None, write=False):
+            return grants
+
+    class Commands:
+        folders = Folders()
+
+    of = lambda path: asyncio.run(_node_of(Commands(), path))  # noqa: E731
+    assert of("/home/me/data/sub") == ("prophet", "/home/me/data/sub")
+    assert of("mac:/Users/me/Work/test_dev") == ("mac", "/Users/me/Work/test_dev")
+    with pytest.raises(ToolError, match="several machines"):
+        of("/Users/me/Work/test_dev/x")
+    with pytest.raises(ToolError, match=r"in no granted folder.*mac:/Users/me/Work/test_dev"):
+        of("/home/me/database")
