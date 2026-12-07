@@ -8,6 +8,14 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Runs keep their prompt the same from call to call, so llama.cpp, Ollama and vLLM reuse
+  the prompt they read last time and Claude's prompt cache applies: a long run's history is
+  cut only when it no longer fits, and then far (to 60% of the room) in one go, instead of
+  one more old result on every step; a command's output is cut against a steady room; the
+  run's plan joins the instructions only at the start, after a cut and in a new generation
+  (between those it is the plan tool's result). A Development task re-read ~27k tokens on
+  every step (task #116). No migration; nodes need no update.
+
 ## 1.2.6
 
 - Commands on a node: Python's caches go to the command's temporary folder

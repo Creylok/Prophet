@@ -550,10 +550,14 @@ def test_the_plan_stays_in_view_and_goes_into_a_new_generation(make_client):
     run = wait_status(client, run_id)
     assert run["status"] == "done"
     assert "1 of 2 done" in run["spans"][1]["output"]["note"]
-    # Shown at the end of the instructions on the next call and in the new generation.
-    for chat in (fake.chats[1], fake.chats[3]):
-        system = chat["messages"][0]["content"]
-        assert "1. [done] write rename.py\n2. [doing] run it on 3 photos" in system
+    listed = "1. [done] write rename.py\n2. [doing] run it on 3 photos"
+    # The next call sees it as the plan tool's result: the instructions stay the
+    # same from call to call, so the model server reuses the prompt it read.
+    assert fake.chats[1]["messages"][0]["content"] == fake.chats[0]["messages"][0]["content"]
+    assert listed not in fake.chats[1]["messages"][0]["content"]
+    assert "write rename.py" in fake.chats[1]["messages"][-1]["content"]
+    # A new generation shows it at the end of its instructions.
+    assert listed in fake.chats[3]["messages"][0]["content"]
     assert "generation 2" in fake.chats[3]["messages"][-1]["content"]
 
 

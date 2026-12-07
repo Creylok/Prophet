@@ -1264,10 +1264,18 @@ class AgentRunner:
         question = state.get("question")  # the message the run answers; never cut
         failures: dict[str, int] = {}  # the same call failing the same way, counted
         plan = state.get("plan") or []  # the model's own list of things to do
+        # What the calls send stays the same from call to call, so the model
+        # server reuses the prompt it read last time (context.Window). The plan
+        # in the instructions changes only when the history is cut or handed
+        # off; between those the newest plan is the plan tool's last result.
+        window = context.Window()
+        shown_plan, cuts = plan, 0
 
         async def hand_off(why: str) -> None:
-            nonlocal messages, step, limit, handoffs_left, born, empty
+            nonlocal messages, step, limit, handoffs_left, born, empty, shown_plan
             step, messages = await self._legacy(run_id, model, messages, step, why, ratio, question)
+            window.reset()
+            shown_plan = plan
             handoffs_left -= 1
             born, limit, empty = step, step + per_generation, 0
             await self._save(
@@ -1278,6 +1286,18 @@ class AgentRunner:
                 limit=limit,
                 born=born,
             )
+
+        def fitted(fits: int, outputs: int) -> list[dict]:
+            """The messages to send now, and the plan as shown in the instructions."""
+            nonlocal shown_plan, cuts
+            sent = window.fit(messages, fits, question, outputs)
+            if window.cuts != cuts:
+                shown_plan, cuts = plan, window.cuts
+            if shown_plan and sent and sent[0]["role"] == "system":
+                # Its plan, in view also after a cut or in a new generation.
+                text = sent[0]["content"] + plan_text(shown_plan)
+                sent = [{**sent[0], "content": text}, *sent[1:]]
+            return sent
 
         if state.get("carry_on"):  # the owner said to go on after the steps ran out
             if "seed" not in state:
@@ -1336,10 +1356,8 @@ class AgentRunner:
                 await hand_off("context")
                 continue
             step += 1
-            sent = context.fit(messages, fits, question)
-            if plan and sent and sent[0]["role"] == "system":
-                # Its plan, always in view, also after a cut or in a new generation.
-                sent = [{**sent[0], "content": sent[0]["content"] + plan_text(plan)}, *sent[1:]]
+            outputs = context.budget(num_ctx)  # steady, so outputs are cut the same each call
+            sent = fitted(fits, outputs)
             started, t0 = datetime.now(UTC), time.monotonic()
             now = self.activity[run_id] = {
                 "kind": "llm",
@@ -1389,7 +1407,7 @@ class AgentRunner:
                     await asyncio.sleep(wait)
                     if not offline:  # a timeout: a shorter prompt may get through
                         fits = int(fits * MODEL_RETRY_SHRINK)
-                        sent = context.fit(messages, fits, question)
+                        sent = fitted(fits, outputs)
                     started, t0 = datetime.now(UTC), time.monotonic()
             reply = {
                 "role": "assistant",

@@ -186,3 +186,108 @@ def fit(messages: list[dict], limit: int, question: int | None = None) -> list[d
     for i in last_tools:
         current[i]["content"] = _stub(current[i]["content"])
     return head + earlier + current
+
+
+# A run's calls keep what they send the same from call to call, so the model
+# server reads only the new end of the prompt: llama.cpp, Ollama and vLLM keep
+# the last prompt's tokens and reuse its longest common start, and Claude's
+# prompt cache charges about a tenth for a cached start. `fit` alone cuts just
+# enough on every call, so once a run is over its room each new step stubs one
+# more old result and the prompt changes near its start: a 27k-token prompt
+# was read again in full on every step (28 s), to write 300 tokens.
+COMPACT_TO = 0.6  # a cut brings the history down to this share of the room
+
+
+class Window:
+    """What a run's calls send, kept the same from call to call.
+
+    Messages before `mark` are cut (earlier conversation dropped, tool
+    results stubbed, long call arguments replaced by a note); messages from
+    `mark` on are sent whole. The mark moves only when the history no longer
+    fits, and then far, so the history is at most COMPACT_TO of the room
+    after a cut: the next calls grow the same prompt without changing it,
+    until the next cut. Only the last KEEP_RESULTS tool results are never
+    behind the mark; when even that does not fit, `fit`'s last steps apply.
+
+    A run makes one Window per generation (`reset` after a hand-off, whose
+    messages are new). `cuts` counts how often the mark moved.
+    """
+
+    def __init__(self) -> None:
+        self.mark = 0
+        self.cuts = 0
+
+    def reset(self) -> None:
+        self.mark = 0
+
+    def fit(
+        self,
+        messages: list[dict],
+        limit: int,
+        question: int | None = None,
+        outputs: int | None = None,
+    ) -> list[dict]:
+        """A copy of `messages` of at most `limit` characters, if it can be done.
+
+        `outputs`: the room a shell command's output is cut to a share of; a
+        steady number (not the measured `limit`), so a long output is cut the
+        same way on every call.
+        """
+        messages = short_outputs(messages, outputs or limit)
+        if self.mark == 0 and size(messages) <= limit:
+            return messages
+        if question is None or not (
+            0 <= question < len(messages) and messages[question]["role"] == "user"
+        ):
+            question = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        start = 1 if messages[0]["role"] == "system" else 0
+        tools = [i for i in range(question, len(messages)) if messages[i]["role"] == "tool"]
+        # The mark never passes the last KEEP_RESULTS results.
+        top = tools[-KEEP_RESULTS] if len(tools) >= KEEP_RESULTS else len(messages)
+        top = max(top, question)
+        mark = min(max(self.mark, start), top)
+
+        whole = [_size(m) for m in messages]
+        cut = [0 if i < question else _size(_cut(m)) for i, m in enumerate(messages)]
+        if sum(cut[:mark]) + sum(whole[mark:]) > limit:
+            # Move the mark far, not just enough: the next calls then add to
+            # the same prompt for a while instead of changing it each time.
+            target = int(limit * COMPACT_TO)
+            total = sum(cut[:mark]) + sum(whole[mark:])
+            while mark < top and total > target:
+                total += cut[mark] - whole[mark]
+                mark += 1
+            if mark != self.mark:
+                self.cuts += 1
+        self.mark = mark
+        out, asked = _apply(messages, start, question, mark)
+        if size(out) <= limit:
+            return out
+        # Even with all but the last results cut it does not fit: `fit`'s
+        # last steps, on every call while it lasts.
+        return fit(out, limit, asked)
+
+
+def _size(message: dict) -> int:
+    return size([message])
+
+
+def _cut(message: dict) -> dict:
+    """A message of the current question's run as it is sent behind the mark."""
+    if message["role"] == "tool":
+        return {**message, "content": _stub(message["content"])}
+    if message.get("tool_calls"):
+        return _short_args(message)
+    return message
+
+
+def _apply(messages: list[dict], start: int, question: int, mark: int) -> tuple[list[dict], int]:
+    """The messages with those before `mark` cut, and where the question is in them."""
+    head = messages[:start]
+    # Earlier conversation behind the mark is dropped; a tool result never
+    # stays without the call it answers.
+    earlier = messages[max(start, min(mark, question)) : question]
+    while earlier and earlier[0]["role"] == "tool":
+        earlier = earlier[1:]
+    current = [_cut(m) if i < mark else m for i, m in enumerate(messages) if i >= question]
+    return head + earlier + current, len(head) + len(earlier)

@@ -134,7 +134,8 @@ def plan_text(plan: list[dict]) -> str:
     lines = [f"{i}. [{p['status']}] {p['text']}" for i, p in enumerate(plan, 1)]
     return (
         "\n\nYour plan for this work (call plan with the whole list to change it or mark "
-        "progress):\n" + "\n".join(lines)
+        "progress; a later plan result in the conversation is newer than this list):\n"
+        + "\n".join(lines)
     )
 
 
