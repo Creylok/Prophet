@@ -680,7 +680,8 @@ class AgentRunner:
 
         Without a project (the chat) the prompt lists the projects instead.
         `chat`: a chat's run, which also learns what Prophet is and can do.
-        `code`: a Development task's run, which gets CODE_PROMPT for the rules.
+        `code`: a Development task's run, which gets CODE_PROMPT for the rules
+        and not the general notes (lamps and remotes are noise for code).
         """
         async with self.db.connection() as conn:
             notes = await (
@@ -692,7 +693,7 @@ class AgentRunner:
         system = (CODE_PROMPT if code else SYSTEM_PROMPT) + (
             SELF.format(memory=state) if chat else ""
         )
-        if notes and isinstance(notes["value"], str) and notes["value"].strip():
+        if not code and notes and isinstance(notes["value"], str) and notes["value"].strip():
             system += "\n\nThe owner's general notes:\n" + notes["value"].strip()
         # Last, so the rest of the prompt stays the same from call to call.
         return system + project + "\n\n" + clock.now_line(tz)

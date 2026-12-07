@@ -245,6 +245,9 @@ def test_owner_notes_go_into_the_system_prompt(make_client):
     assert system["role"] == "system"
     assert system["content"].rsplit("\n\nNow: ", 1)[0].endswith(notes)
     assert client.put("/api/settings/notes", json={"notes": "x" * 4001}).status_code == 422
+    # A Development run's prompt leaves the notes out: they are noise for code.
+    code = asyncio.run(client.app.state.runner.system_prompt(None, code=True))
+    assert notes not in code and "working on code" in code
 
 
 def test_no_model_selected(make_client):

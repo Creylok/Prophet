@@ -8,6 +8,8 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Development tasks: their runs no longer get the owner's general notes (lamps, remotes), only the project's memory: noise for code.
+
 ## 1.2.10
 
 - Development tasks: the plan says how, not only what. It starts with a design (files,
