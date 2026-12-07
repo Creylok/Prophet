@@ -8,6 +8,17 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.4
+
+- Models: every call to a local model (Ollama, OpenAI-compatible) streams, so a call waits
+  at most 5 minutes for the next piece instead of 10 for the whole answer, and one answer
+  stops at three quarters of the context (49152 tokens at 64k): a runaway answer comes back cut
+  and the run asks for a shorter one (#19, task #114). No migration.
+
+Migrations: none.
+
+After updating: nothing more (no node changes).
+
 ## 1.2.3
 
 - Development: the review ends with a verdict; on "Verdict: fix" one more step fixes what

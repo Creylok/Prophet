@@ -37,7 +37,7 @@ def test_answers_and_traces_a_tool_call(make_client):
     ]
     # The tool result went back to the model as a tool message.
     assert fake.chats[1]["messages"][-1]["role"] == "tool"
-    assert fake.chats[0]["options"] == {"num_ctx": 16384}
+    assert fake.chats[0]["options"] == {"num_ctx": 16384, "num_predict": 12288}
 
 
 def test_history_is_shared_between_messages(make_client):
@@ -366,7 +366,7 @@ def test_a_model_server_context_and_parallel_can_be_changed(make_client):
     [node] = client.get("/api/llm-nodes").json()
     assert (node["num_ctx"], node["max_parallel"]) == (32768, 2)
     wait_status(client, client.post("/api/messages", json={"text": "Hi"}).json()["run_id"])
-    assert fake.chats[0]["options"] == {"num_ctx": 32768}  # from the next call
+    assert fake.chats[0]["options"] == {"num_ctx": 32768, "num_predict": 24576}  # next call
     assert (
         client.put(f"/api/llm-nodes/{node['id']}", json={**edit, "num_ctx": 100}).status_code == 422
     )

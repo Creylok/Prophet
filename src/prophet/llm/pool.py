@@ -43,6 +43,21 @@ MODELS_TTL = 60.0  # seconds a node's model list is cached
 LOADED_TTL = 5.0  # seconds a node's loaded models (/api/ps) are cached, for Live
 NO_PS_TTL = 600.0  # seconds before an OpenAI-compatible server without /api/ps is asked again
 TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=30.0, pool=5.0)
+# A local model's answer always comes as a stream (#19): a call waits at most
+# STALL seconds for the next piece (the first one after reading the prompt), not
+# 600 for the whole answer, and an answer that keeps going stops at three
+# quarters of the context (thinking included): it comes back cut, and the run
+# asks for a shorter one (agent.CUT_ANSWER). Task #114: two 10-minute calls in
+# a row gave nothing, and a good one took 43,600 tokens (8 min) of a 64k context.
+STALL = 300.0
+STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=STALL, write=30.0, pool=5.0)
+OUTPUT_SHARE = 0.75
+
+
+def output_max(num_ctx: int) -> int:
+    """Tokens one answer of a local model may take."""
+    return max(1024, int(num_ctx * OUTPUT_SHARE))
+
 
 ANTHROPIC_VERSION = "2023-06-01"
 ANTHROPIC_BETAS = "thinking-binding-controls-2026-08-01,server-side-fallback-2026-07-01"
@@ -367,6 +382,10 @@ class _Got:
         if self._body is None:
             raise ValueError("no JSON")
         return self._body
+
+
+def _quiet(text: str) -> None:
+    """A streamed answer nobody watches."""
 
 
 def _join_ollama(lines: list[dict]) -> dict:
@@ -842,6 +861,7 @@ class LLMPool:
                                 "model": model,
                                 "messages": to_openai(messages),
                                 "stream": False,
+                                "max_tokens": output_max(node.num_ctx),
                             }
                             if tools:
                                 body["tools"] = tools
@@ -861,7 +881,10 @@ class LLMPool:
                                     "messages": _plain(messages),
                                     "tools": tools,
                                     "stream": False,
-                                    "options": {"num_ctx": node.num_ctx},
+                                    "options": {
+                                        "num_ctx": node.num_ctx,
+                                        "num_predict": output_max(node.num_ctx),
+                                    },
                                 },
                                 on_text,
                             )
@@ -953,6 +976,8 @@ class LLMPool:
         """POST one chat call. With `on_text` the reply is streamed: `on_text`
         gets the answer's text so far as it grows, and the chunks are put
         together into the same reply a whole call gives."""
+        if on_text is None and node.kind != "anthropic":
+            on_text = _quiet  # local models always stream: a stall shows sooner
         if on_text is None:
             r = await self._http.post(url, json=body, headers=headers)
             try:
@@ -964,7 +989,8 @@ class LLMPool:
             body["stream_options"] = {"include_usage": True}
         chunks: list[dict] = []
         shown = ""
-        async with self._http.stream("POST", url, json=body, headers=headers) as r:
+        timeout = STREAM_TIMEOUT if node.kind != "anthropic" else TIMEOUT
+        async with self._http.stream("POST", url, json=body, headers=headers, timeout=timeout) as r:
             if r.status_code != 200:
                 return _Got(r.status_code, None, (await r.aread()).decode(errors="replace"))
             async for line in r.aiter_lines():
