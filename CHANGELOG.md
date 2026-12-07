@@ -8,9 +8,15 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.9
+
 - Runs: a file changed by write_file or edit_file starts the "failed 3 times the same way"
   count again, so editing code and re-running the same failing check is no longer stopped as
   stuck (task #120). Repeating a failing call with nothing changed still stops.
+
+Migrations: none.
+
+After updating: nothing more (the core only).
 
 ## 1.2.8
 
