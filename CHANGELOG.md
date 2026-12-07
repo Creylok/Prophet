@@ -8,6 +8,13 @@ renames that heading to its version.
 
 ## Unreleased
 
+- run_command: a call without `node` takes the machine whose granted folder holds the path
+  (or "mac:/path" taken apart); otherwise the error names the granted folders (#16). No
+  migration.
+
+- Development: a step whose check fails for a reason in the check itself or its sandbox says
+  so and stops, instead of trying to get around the sandbox (#15). No migration.
+
 ## 1.2.1
 
 - Development: the plan's checks write test output only under `$TMPDIR` by name (a bare
