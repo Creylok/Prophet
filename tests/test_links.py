@@ -236,7 +236,9 @@ def test_the_owner_is_one_thing_and_a_name_belongs_to_one_thing(make_client, dat
 def test_the_memory_page_reads_things_a_page_at_a_time(make_client, database_url):
     client = make_client(FakeOllama())
     fact = client.post("/api/facts", json={"text": "Hub links to all.", "project_id": None}).json()
-    with connect(database_url) as conn:
+    # One transaction, and every thing mentioned by the fact: the background pass the new
+    # fact starts deletes things that nothing mentions or links (links.ORPHANS).
+    with connect(database_url) as conn, conn.transaction():
         ids = [
             conn.execute(
                 "INSERT INTO memory_entities (name, label, aliases)"
@@ -246,11 +248,12 @@ def test_the_memory_page_reads_things_a_page_at_a_time(make_client, database_url
             for i in range(30)
         ]
         hub = ids[29]
-        for other in ids[:3]:
+        for one in ids:
             conn.execute(
                 "INSERT INTO memory_mentions (fact_id, entity_id) VALUES (%s, %s)",
-                (fact["id"], other),
+                (fact["id"], one),
             )
+        for other in ids[:3]:
             conn.execute(
                 "INSERT INTO memory_links (fact_id, subject_id, relation, object_id)"
                 " VALUES (%s, %s, 'links to', %s)",

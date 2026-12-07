@@ -8,6 +8,23 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.1
+
+- Development: the plan's checks write test output only under `$TMPDIR` by name (a bare
+  `mktemp` on macOS picks the user's temp folder, which a read-only check cannot write, and
+  a working step was marked failed, task #111). No migration.
+
+- Settings, Version: **Check now** looks for a new release at once instead of waiting for
+  the hourly check (it starts the server's `prophet-release-check.service`; the core still
+  never goes out itself). No migration.
+
+- Tests: the Memory page test no longer loses its things to the background tidy of
+  things nothing mentions (it failed now and then on `main`).
+
+Migrations: none.
+
+After updating: nothing more (no node changes).
+
 ## 1.2.0
 
 - Tasks: a new kind, **Development**: a script or a change to code in one folder granted
