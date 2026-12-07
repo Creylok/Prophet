@@ -232,3 +232,63 @@ def test_other_tool_results_and_short_outputs_are_left_alone():
     short = {"role": "tool", "tool_name": "run_command", "content": json.dumps({"output": "ok"})}
     messages = [{"role": "user", "content": "q"}, long_sql, short]
     assert context.fit(messages, 72_000) is messages
+
+
+def _prefix(a: list[dict], b: list[dict]) -> int:
+    """How many messages two calls share from the start."""
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return n
+
+
+def test_a_long_run_cuts_rarely_and_in_big_steps_so_the_prompt_is_reused():
+    """Once over its room, a run's calls grow one prompt for a while instead of
+    stubbing one more old result on every step (llama.cpp re-read 27k tokens a step)."""
+    messages = long_run()
+    limit = context.size(messages) * 3 // 4
+    window = context.Window()
+    sent = [window.fit(messages, limit, question=3)]
+    for i in range(9, 30):
+        messages += [sql_call(SQL), result(i)]
+        sent.append(window.fit(messages, limit, question=3))
+    assert all(context.size(s) <= limit for s in sent)
+    changed = [i for i in range(1, len(sent)) if _prefix(sent[i - 1], sent[i]) < len(sent[i - 1])]
+    # A cut now and then, each far enough to leave room for several more steps.
+    assert 1 <= len(changed) <= len(sent) // 3
+    assert window.cuts == len(changed) + 1
+    # Between cuts each call starts with the whole previous call.
+    for i in range(1, len(sent)):
+        if i not in changed:
+            assert sent[i][: len(sent[i - 1])] == sent[i - 1]
+    # The plain fit cuts just enough, so its prompt changes on almost every call.
+    plain = [context.fit(messages[: 4 + 2 * n], limit, question=3) for n in range(8, 30)]
+    slid = [i for i in range(1, len(plain)) if _prefix(plain[i - 1], plain[i]) < len(plain[i - 1])]
+    assert len(slid) > 2 * len(changed)
+
+
+def test_the_window_keeps_the_question_the_last_results_and_short_runs_whole():
+    messages = long_run()
+    window = context.Window()
+    assert window.fit(messages, 10**6, question=3) is messages
+    assert window.cuts == 0
+    out = window.fit(messages, 12000, question=3)
+    assert out[0]["content"] == "rules"
+    assert out[1]["content"] == "Find early signs of CID degradation"
+    assert out[-1] == messages[-1] and out[-3] == messages[-3]  # the last two results
+    assert "shortened to save space" in out[3]["content"]
+    assert context.HIDDEN.split(":")[0] in json.dumps(out[2])
+
+
+def test_a_long_command_output_is_cut_the_same_way_whatever_the_measured_room():
+    output = "line\n" * 20000
+    messages = [
+        {"role": "system", "content": "rules"},
+        {"role": "user", "content": "build it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "run_command"}}]},
+        {"role": "tool", "tool_name": "run_command", "content": json.dumps({"output": output})},
+    ]
+    window = context.Window()
+    first = window.fit(messages, 70_000, question=1, outputs=72_000)
+    second = window.fit(messages, 66_000, question=1, outputs=72_000)
+    assert first == second

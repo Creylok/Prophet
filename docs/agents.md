@@ -175,8 +175,10 @@ SQL is kept and the owner can stop or cancel it. It runs with:
   source the project may use (and `template_<source>` for one with query
   templates), `compute`, `analyze`, `get_query`, `search_past`,
   `search_memory`, `current_time`, `plan` (the run's own list of things to do,
-  kept in `runs.state.plan`, shown at the end of the system prompt on every call
-  and in a new generation, and on the run's Live card; opt-in: chats and stages
+  kept in `runs.state.plan`, the call's result in the history; shown at the end of
+  the system prompt from the run's start or resume, after each cut of the history
+  and in a new generation, so the prompt stays the same between those
+  (`context.Window`), and on the run's Live card; opt-in: chats and stages
   get it, a task's steps do not), `propose_note`, `read_skill` and the rest of
   `runner.builtin` that is not opt-in. `tools` only narrows node tools;
 - the file tools when the switches are on;
@@ -187,6 +189,13 @@ SQL is kept and the owner can stop or cancel it. It runs with:
   stops there with error "stuck: …" and writes its last answer without tools
   (`agent.STUCK`); a call that fails differently is progress and counts anew.
   The same holds for chat runs and task steps.
+  What a run's calls send stays the same from call to call, so the model server
+  reads only the new end of the prompt (llama.cpp, Ollama, vLLM reuse the last
+  prompt's common start; Claude's prompt cache charges less for it):
+  `context.Window` cuts the history (earlier conversation, old tool results,
+  long call arguments) only when it no longer fits, and then down to
+  `COMPACT_TO` of the room in one go, keeping the last two results whole; a
+  command's output is cut to a share of a steady room, not the measured one.
   An answer that ends work on a program file (`agent.PROGRAM_SUFFIXES`) the run
   wrote or edited, with no command exiting 0 after that write, goes back to the
   model once (`agent.NOT_RUN`), when the run has run_command; a shadow write
