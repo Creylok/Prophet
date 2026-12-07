@@ -272,3 +272,18 @@ def test_a_plan_is_steps_with_checks():
     ]:
         with pytest.raises(develop.PlanError, match=error):
             develop.parse_plan(bad, 1 if bad == PLAN else 8)
+
+
+def test_as_task_with_a_goal_that_names_development_is_development(make_client):
+    """Task #117: "As task" on "Запусти задачу Development в папке mac:/w" ran as General."""
+    one = json.dumps({"steps": [{"title": "S", "instructions": "x", "check": "true"}]})
+    fake = FakeOllama(
+        replies=[say(one), say("Result: done."), say("Result: ok.\nVerdict: done"), say("Done.")]
+    )
+    client, tasks = _client(make_client, fake, [ok(), ok()])
+    goal = "Запусти задачу Development в папке mac:/w/p: напиши скрипт"
+    r = client.post("/api/tasks", json={"goal": goal, "files": ["mac:/w/p"]})
+    assert r.is_success, r.text
+    task = wait_task(client, r.json()["task_id"])
+    assert task["kind"] == "development" and task["status"] == "done", task
+    assert [c[2] for c in tasks.commands.ran] == ["true", "true"]

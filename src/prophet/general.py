@@ -719,6 +719,11 @@ def read_material_tool(folders) -> Tool:
 # ---- files on nodes ------------------------------------------------------------
 
 
+def _hidden(path: str) -> bool:
+    """A path in a folder that starts with a dot somewhere: .DS_Store, .git/…"""
+    return any(part.startswith(".") for part in path.split("/"))
+
+
 async def file_items(folders, files: list[dict]) -> tuple[list[dict], list[str]]:
     """Parts F1, F2 … for the files a task reads on nodes, and what was left out.
 
@@ -739,6 +744,10 @@ async def file_items(folders, files: list[dict]) -> tuple[list[dict], list[str]]
             continue
         for f in found["files"]:
             where = f"{entry['node']}:{f['path']}"
+            full = f"{entry['node']}:{base.rstrip('/')}/{f['path']}"  # for what is left out
+            named = entry["path"].rstrip("/").rsplit("/", 1)[-1]
+            if _hidden(f["path"]) and not _hidden(named):
+                continue  # a folder's .DS_Store, .git and the like are not material (#117)
             key = (entry["node"], base, f["path"], tuple(lines or ()))
             if key in seen:
                 continue  # named twice, e.g. a folder and a file in it: read once
@@ -747,7 +756,7 @@ async def file_items(folders, files: list[dict]) -> tuple[list[dict], list[str]]
                 try:
                     f = {**f, **await _document_size(folders, entry["node"], base, f["path"])}
                 except ToolError as exc:
-                    left.append(f"{where} ({exc})")
+                    left.append(f"{full} ({exc})")
                     continue
             if images.is_image(f["path"]):  # a picture: one part, shown to the step's model
                 items.append(
@@ -762,19 +771,19 @@ async def file_items(folders, files: list[dict]) -> tuple[list[dict], list[str]]
                 )
                 continue
             if "lines" not in f:
-                left.append(f"{where} (binary or too big)")
+                left.append(f"{full} (binary or too big)")
                 continue
             if not f["chars"]:
                 continue
             per_line = f["chars"] // max(f["lines"], 1)
             if per_line > LONG_LINE:
-                left.append(f"{where} (machine-made: {per_line} characters a line)")
+                left.append(f"{full} (machine-made: {per_line} characters a line)")
                 continue
             low, high = 1, f["lines"]
             if lines:
                 low, high = lines[0], min(lines[1] or high, high)
                 if low > high:
-                    left.append(f"{where} (has {f['lines']} lines, none from line {low})")
+                    left.append(f"{full} (has {f['lines']} lines, none from line {low})")
                     continue
             n = high - low + 1
             chars = round(f["chars"] * n / f["lines"])
@@ -869,7 +878,7 @@ async def work(runner, task: dict) -> None:
     left: list[str] = []
     if task.get("files"):
         found, left = await file_items(runner.folders, task["files"])
-        if not found:
+        if not found and left:
             raise TaskError("the files given have no text to read: " + "; ".join(left))
         items += found
     async with runner.db.connection() as conn:
@@ -1446,6 +1455,14 @@ ABOUT.append(
 AUTO = (
     "Analysis when the project has data sources and the goal asks about numbers or "
     f"periods; General otherwise, and always for a goal over {GOAL_INLINE} characters."
+)
+
+
+# "задачу Development", "a Development task", "kind development": the owner names
+# the kind in words (task #117 came from "As task" and ran as General).
+NAMED_DEVELOPMENT = re.compile(
+    r"(?:\btask|задач\w*)\s+(?:kind\s+|типа\s+)?development\b|\bdevelopment\s+(?:task|задач)",
+    re.IGNORECASE,
 )
 
 

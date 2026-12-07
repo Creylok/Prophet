@@ -430,6 +430,44 @@ def test_a_task_reads_only_the_lines_given_for_a_file():
     got, left = items(["mac:/w/c.md:14000-", "mac:/w:1-5"])
     assert got == []
     assert left == [
-        "mac:c.md (has 13000 lines, none from line 14000)",
+        "mac:/w/c.md (has 13000 lines, none from line 14000)",
         "mac:/w (lines are for one file, not a folder)",
     ]
+
+
+def test_a_folders_hidden_files_are_not_material():
+    """Task #117: an almost empty folder failed on its .DS_Store, named "mac:.DS_Store"."""
+    import asyncio
+
+    from prophet import general
+
+    class Folders:
+        async def listing(self, node, path):
+            if path == "/w/.env":
+                return {"root": "/w", "files": [{"path": ".env", "chars": 10, "lines": 1}]}
+            if path == "/w/bin":
+                return {"root": "/w", "files": [{"path": "bin/a.out"}]}
+            return {
+                "root": "/w",
+                "files": [{"path": ".DS_Store"}, {"path": ".git/config", "chars": 9, "lines": 1}],
+            }
+
+    def items(path):
+        return asyncio.run(general.file_items(Folders(), [{"node": "mac", "path": path}]))
+
+    assert items("/w") == ([], [])  # nothing to read, and nothing wrong
+    got, left = items("/w/.env")  # a hidden file named on its own is read
+    assert [i["name"] for i in got] == ["mac:.env"] and left == []
+    assert items("/w/bin") == ([], ["mac:/w/bin/a.out (binary or too big)"])
+
+
+def test_a_goal_that_names_a_development_task_is_one():
+    from prophet import general
+
+    for goal in [
+        "Запусти задачу Development в папке mac:/w",
+        "start a Development task in mac:/w",
+        "task kind development: build it",
+    ]:
+        assert general.NAMED_DEVELOPMENT.search(goal), goal
+    assert not general.NAMED_DEVELOPMENT.search("read the development plan in mac:/w")
