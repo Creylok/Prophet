@@ -8,6 +8,16 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.3
+
+- Development: the review ends with a verdict; on "Verdict: fix" one more step fixes what
+  the review found and the code runs the test of the whole work again before the report
+  (task #111 ended with the review's problems unfixed). No migration.
+
+Migrations: none.
+
+After updating: nothing more (no node changes).
+
 ## 1.2.2
 
 - run_command: a call without `node` takes the machine whose granted folder holds the path

@@ -18,8 +18,13 @@ is fixed here, in code; the models fill it in:
             next steps go on;
 3. test:    the code runs the whole work's test the same way;
 4. review:  one run (the role Review) reads the changed files against the goal
-            and the checks' outputs, and may run read-only commands;
-5. report:  one run (the role Report) writes what was built, the files, how to
+            and the checks' outputs, and may run read-only commands; it ends
+            with "Verdict: fix" or "Verdict: done";
+5. fixes:   on "Verdict: fix", one step (the role of the steps) fixes what the
+            review found, accepted by the whole work's test like a step by its
+            check (task #111: the review found the page ignored the data and
+            the task ended there);
+6. report:  one run (the role Report) writes what was built, the files, how to
             run it and what is known not to work. The outputs of the checks
             are put under it by the code, word for word, so a check the
             report calls green while it failed shows.
@@ -147,7 +152,36 @@ that passes without proving the part works; inputs the code does not handle \
 breaks an earlier one; anything that deletes or overwrites the owner's \
 files without being asked. Do not change files. Result, starting with the \
 word "Result", in three parts: "Works:" with what shows it, "Problems:" each \
-with the file and line, "Not checked:" what no check covers."""
+with the file and line, "Not checked:" what no check covers. End with one \
+line: "Verdict: fix" when a problem needs the files changed (the goal not \
+met, wrong results), else "Verdict: done"."""
+
+FIX = """\
+The owner's goal:
+{goal}
+
+The workspace: the folder {node}:{path}. Write and change files only there \
+(write_file, edit_file, make_folder; run_command with path {path}).
+
+The plan (steps in order, with their checks):
+{plan}
+
+What the steps did:
+{steps}
+
+The reviewer read the work and found problems:
+{review}
+
+Fix the problems the reviewer lists under "Problems" that need the files \
+changed; leave what is only "Not checked". Keep every step's check \
+passing. When you are done, the code runs the test of the whole work, \
+read-only (only $TMPDIR is writable there): `{check}`. It must exit 0. Run \
+it yourself first. The test is fixed by the plan: if it fails for a reason \
+in the test itself and not in your files, say so with what shows it, and \
+stop. End with an answer starting with the word "Result": each problem, \
+fixed (how) or not (why), and the test's last output."""
+
+FIX_TITLE = "Fixes from the review"
 
 REPORT = """\
 The owner's goal:
@@ -163,11 +197,23 @@ The checks, run by the code:
 
 The reviewer's remarks:
 {review}
-
+{fixes}
 Write the report for the owner, in the language of the goal, short: what \
 was built or changed and the files; how to run it (the exact command); \
 which checks passed and which failed, as the code ran them; what is known \
 not to work or was not checked. Do not call a failed check passed."""
+
+FIXED = """
+After the review, a step fixed what it could (its result is the last in \
+"What the steps did", and the code ran the test again after it): say which \
+of the reviewer's problems are fixed and which are left.
+"""
+
+
+def needs_fix(review: str) -> bool:
+    """The reviewer's last verdict line asks for a change of the files."""
+    verdicts = re.findall(r"verdict\W*(fix|done)", review or "", re.I)
+    return bool(verdicts) and verdicts[-1].lower() == "fix"
 
 
 class PlanError(ValueError):
@@ -429,6 +475,49 @@ async def work(runner, task: dict) -> None:
         problem=review_problem,
         role="dev_review",
     )
+    fixes, last = "", n + 2
+    if needs_fix(review):
+        # One round of fixes from the review, accepted by the test of the whole work.
+        prompt = FIX.format(
+            goal=task["goal"],
+            node=node,
+            path=path,
+            plan=overview,
+            steps=everything,
+            review=_cut(review, lim["result_chars"]),
+            check=plan["test"],
+        )
+        result, out = "", {}
+        for attempt in range(1, attempts + 1):
+            result = await runner._step(
+                task,
+                "check",
+                FIX_TITLE,
+                prompt,
+                position=n + 2,
+                instructions="What the review found, fixed; then the test of the whole work.",
+                also=(*READ_TOOLS, *WRITE_TOOLS, RUN_COMMAND),
+                problem=step_problem,
+                finish=STEP_FINISH,
+                role="dev_step",
+            )
+            out = await run_check(runner, task, "the whole work, after the fixes", plan["test"])
+            if passed(out) or out.get("error"):
+                break
+            if attempt < attempts:
+                prompt = prompt.split("\n\n---\nThe code ran the check", 1)[0] + REDO.format(
+                    code=out.get("exit_code"),
+                    output=shown(out),
+                    attempt=attempt + 1,
+                    attempts=attempts,
+                )
+        line = f"Test of the whole work after the fixes `{plan['test']}`: {shown(out)}"
+        checks.append(line)
+        if not passed(out):
+            await runner._set_step(task["id"], n + 2, "failed", f"{result}\n\nCheck: {shown(out)}")
+        done.append(f"{FIX_TITLE}\n{_cut(result, lim['result_chars'])}\n{line}")
+        everything, checked = "\n\n".join(done), "\n\n".join(checks)
+        fixes, last = FIXED, n + 3
     report = await runner._step(
         task,
         "report",
@@ -440,8 +529,9 @@ async def work(runner, task: dict) -> None:
             steps=everything,
             checks=checked,
             review=review,
+            fixes=fixes,
         ),
-        position=n + 2,
+        position=last,
         use_tools=False,
         role="dev_report",
     )
