@@ -3543,7 +3543,7 @@ $("goal-form").onsubmit = async (e) => {
 let openSkillId = null, openSkillName = null, skillsList = [];
 const AXIS = { domain: "Knowledge: general to specific", role: "How to do a step", tool: "How to use a source" };
 const ROLE = { plan: "plan", check: "check", helper: "helper", review: "review", report: "report" };
-const TASK_KIND = { "": "Both kinds", analysis: "Analysis", general: "General" };
+const TASK_KIND = { "": "All kinds", analysis: "Analysis", general: "General", development: "Development" };
 const kindPicker = (id, value) => { const pick = el("select", { id, class: "input mt-1" }, ...Object.entries(TASK_KIND).map(([k, v]) => el("option", { value: k }, v))); pick.value = value || ""; return pick; };
 const skillDepth = (s) => { let d = 0, p = s.parent_id; while (p && d < 5) { d++; p = skillsList.find(x => x.id === p)?.parent_id; } return d; };
 function skillRows(axis) {
@@ -3656,7 +3656,7 @@ const IMPORT_REASONS = {
   bad_source_kind: "Unknown source_kind: it is clickhouse, postgres, mssql or files.",
   a_role_skill_names_its_role: "A role skill names its role: plan, check, helper, review or report.",
   a_tool_skill_names_its_source_kind: "A tool skill names its source_kind: clickhouse, postgres, mssql or files.",
-  only_a_role_skill_has_a_task_kind: "Only a role skill has a task_kind (analysis or general).",
+  only_a_role_skill_has_a_task_kind: "Only a role skill has a task_kind (analysis, general or development).",
   bad_axis: "Unknown axis: it is domain, role or tool.",
   too_big: "Bigger than 200 KB.",
 };

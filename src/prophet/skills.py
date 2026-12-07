@@ -24,7 +24,7 @@ from pathlib import Path
 from prophet.tools import Tool, ToolError
 
 AXES = ("domain", "role", "tool")
-TASK_KINDS = ("analysis", "general")
+TASK_KINDS = ("analysis", "general", "development")
 ROLES = ("plan", "check", "helper", "review", "report")
 MAX_DEPTH = 4  # levels of the domain tree a step gets
 BRANCHES_MAX = 2  # domain branches a step gets (and a project's own skills): each costs prompt
