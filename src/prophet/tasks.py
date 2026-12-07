@@ -54,6 +54,10 @@ log = logging.getLogger("prophet.tasks")
 # fresh generation, up to its generations, before it is finished without tools.
 POLL = 1.0
 FINAL = {"done", "failed", "cancelled"}
+STEP_CANCELLED = (
+    "a step's run was cancelled on its own, so the task stopped; cancel the task itself "
+    "to stop all of it"
+)
 NO_TASKS = ("start_task",)  # a task's own runs do not start tasks
 DELEGATE = "delegate"
 CHAIN_MIN = 4  # a plan this long must not be one chain
@@ -1166,7 +1170,14 @@ class TaskRunner:
         except asyncio.CancelledError:
             pass  # shutdown: recover() marks the task at the next start
         except _Cancelled:
-            await self._close_steps(task_id, "cancelled")
+            if await self._cancelled(task_id):
+                await self._close_steps(task_id, "cancelled")
+            else:
+                # Only a step's run was cancelled (its own Cancel, not the
+                # task's): the task cannot go on without it, and left "running"
+                # it hung for good (task #124).
+                await self._cancel_running(task_id)
+                await self._end(task_id, "failed", error=STEP_CANCELLED)
         except TaskError as exc:
             await self._end(task_id, "failed", error=str(exc))
         except Exception as exc:

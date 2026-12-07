@@ -173,6 +173,13 @@ CUT_EDIT = (
     "once), then run it to check. Do not continue from where it stopped."
 )
 
+# The answer to a call whose arguments the answer's token limit cut off.
+CUT_CALL = (
+    "not made: your answer hit its length limit while writing this call's arguments, so "
+    "they were cut off. Call {name} again at once, thinking little before it, with the "
+    "arguments written tightly."
+)
+
 # Given to the model after an answer that names a task that does not exist,
 # such as "I am starting task #6" with no start_task call behind it.
 NO_SUCH_TASK = (
@@ -180,8 +187,12 @@ NO_SUCH_TASK = (
     "owner wants a task, call start_task now and give the number it returns; otherwise "
     "tell the owner plainly that no task was started."
 )
-# "task #6", "задачу #6", "задача № 6": the number of a task an answer names.
-TASK_NUMBER = re.compile(r"(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)", re.IGNORECASE)
+# "task #6", "задачу #6", "задача № 6", "задача запущена — номер #125" (TestDev
+# chat: no task #125 was started): the number of a task an answer names.
+TASK_NUMBER = re.compile(
+    r"(?:\btask|задач\w*)(?:[^#№\d.\n]{0,40}?(?:номер\w*|number))?[\s*_`]*(?:#|№)\s*(\d+)",
+    re.IGNORECASE,
+)
 # Given to the model after an answer that says a task is running while it has
 # ended (the TestDev chat said "task #116 is already running" of a cancelled
 # task, and started none).
@@ -193,8 +204,8 @@ NOT_RUNNING = (
 # "task #116 is already running", "задача #116 уже выполняется", "выполняется задача #116".
 _RUNNING = r"(?:запущен\w*|выполня\w*|ид[её]т|работает|running|in progress|underway)"
 TASK_RUNNING = re.compile(
-    rf"(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)[^.\n]{{0,60}}?{_RUNNING}"
-    rf"|{_RUNNING}[^.\n]{{0,30}}?(?:\btask|задач\w*)\s*(?:#|№)\s*(\d+)",
+    rf"(?:\btask|задач\w*)[\s*_`]*(?:#|№)\s*(\d+)[^.\n]{{0,60}}?{_RUNNING}"
+    rf"|{_RUNNING}[^.\n]{{0,30}}?(?:\btask|задач\w*)[\s*_`]*(?:#|№)\s*(\d+)",
     re.IGNORECASE,
 )
 
@@ -1557,6 +1568,18 @@ class AgentRunner:
                     left.cancel()
                 if started_tasks:
                     await asyncio.gather(*started_tasks, return_exceptions=True)
+            if result.done_reason == "length":
+                # The answer hit its token limit inside a call: its arguments are
+                # cut, and "arguments must be an object" alone made the model send
+                # the same long call again (start_task three times at 1024 tokens).
+                for i, call in enumerate(calls):
+                    args = (call.get("function") or {}).get("arguments")
+                    if not isinstance(args, dict) and isinstance(answers[i], dict):
+                        name = (call.get("function") or {}).get("name") or "the tool"
+                        answers[i] = {
+                            **answers[i],
+                            "content": json.dumps({"error": CUT_CALL.format(name=name)}),
+                        }
             messages.extend(a for a in answers if a is not None)
 
             for answer in answers:
@@ -1849,6 +1872,15 @@ class AgentRunner:
         try:
             text = questions.check_question(validate(questions.ASK.parameters, args))
             options = questions.check_options(args)
+            # A question about a task that does not exist or has ended is not
+            # the owner's to answer (the TestDev chat asked whether to wait for
+            # "task #125", which it had only claimed to start).
+            wrong = await self._missing_task(" ".join([text, *(options or [])]))
+            if wrong is not None:
+                n, status = wrong
+                raise ToolError(
+                    (NOT_RUNNING if status else NO_SUCH_TASK).format(n=n, status=status)
+                )
             async with self.db.connection() as conn:
                 asked = await (
                     await conn.execute(
