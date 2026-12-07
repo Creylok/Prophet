@@ -153,6 +153,37 @@ def test_a_legacy_after_work_on_files_asks_for_files_and_the_last_error(make_cli
     ]
 
 
+def test_a_changed_file_starts_the_failure_count_again():
+    """Task #120: edit, run the same check, fail; three rounds of that is work,
+    not a stuck run. The same failing call with nothing changed still stops."""
+    import json
+
+    from prophet.agent import _count_failures
+
+    check = {"function": {"name": "run_command", "arguments": {"command": "python3 t.py"}}}
+    edit = {"function": {"name": "edit_file", "arguments": {"path": "/w/a.py"}}}
+    failed = {
+        "role": "tool",
+        "tool_name": "run_command",
+        "content": json.dumps({"exit_code": 1, "output": "AssertionError"}),
+    }
+
+    def edited(changed):
+        return {
+            "role": "tool",
+            "tool_name": "edit_file",
+            "content": json.dumps({"changed": changed}),
+        }
+
+    failures: dict[str, int] = {}
+    for _ in range(5):
+        assert _count_failures([edit, check], [edited(True), failed], failures) is None
+    failures = {}
+    assert _count_failures([check], [failed], failures) is None
+    assert _count_failures([edit, check], [edited(False), failed], failures) is None
+    assert _count_failures([check], [failed], failures).startswith("run_command")
+
+
 def test_the_same_failing_call_three_times_stops_the_run(make_client):
     bad = call("current_time", tz="Moscow")  # refused the same way each time
     fake = FakeOllama(replies=[bad, bad, bad, say("Stuck on the time zone.")])

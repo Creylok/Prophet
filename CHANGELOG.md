@@ -8,6 +8,10 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Runs: a file changed by write_file or edit_file starts the "failed 3 times the same way"
+  count again, so editing code and re-running the same failing check is no longer stopped as
+  stuck (task #120). Repeating a failing call with nothing changed still stops.
+
 ## 1.2.8
 
 - Commands on a Mac node: a here document (`python3 - <<'EOF'`) works in the sandbox. macOS's

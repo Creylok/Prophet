@@ -429,6 +429,39 @@ def _written_work(messages: list[dict]) -> list[str]:
     return lines
 
 
+def _count_failures(calls: list, answers: list, failures: dict[str, int]) -> str | None:
+    """Count this step's failed calls into `failures`, in order; what is stuck
+    (failed STUCK_AFTER times the same way), or None. A call that changed a
+    file starts the count again."""
+    stuck = None
+    for call, answer in zip(calls, answers, strict=False):
+        if _changed_file(answer):
+            failures.clear()  # the work changed: the same check may now pass
+            stuck = None
+            continue
+        key = _failed(call, answer)
+        if key is not None:
+            failures[key[0]] = failures.get(key[0], 0) + 1
+            if failures[key[0]] >= STUCK_AFTER:
+                stuck = key[1]
+    return stuck
+
+
+def _changed_file(answer) -> bool:
+    """Did this answer change a file on a node (write_file, edit_file with
+    "changed": true)? Running the same failing check after such a change is
+    work going on, not a run stuck on one call (task #120)."""
+    if not isinstance(answer, dict) or answer.get("role") != "tool":
+        return False
+    if answer.get("tool_name") not in ("write_file", "edit_file"):
+        return False
+    try:
+        data = json.loads(answer.get("content") or "")
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("changed") is True and not data.get("error")
+
+
 def _failed(call: dict, answer) -> tuple[str, str] | None:
     """(key, what) for a call that failed: an error, or a command that did not
     exit 0. The key is the call and its failure, so the same call failing the
@@ -1513,13 +1546,7 @@ class AgentRunner:
                         plan = data["plan"]
                         await self._save(run_id, messages, step, plan=plan)
 
-            stuck = None
-            for call, answer in zip(calls, answers, strict=False):
-                key = _failed(call, answer)
-                if key is not None:
-                    failures[key[0]] = failures.get(key[0], 0) + 1
-                    if failures[key[0]] >= STUCK_AFTER:
-                        stuck = key[1]
+            stuck = _count_failures(calls, answers, failures)
             if stuck is not None:
                 await self._save(run_id, messages, step)
                 await self._out_of_steps(
