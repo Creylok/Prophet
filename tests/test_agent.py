@@ -608,3 +608,21 @@ def test_a_bad_plan_is_refused_with_how_to_write_it(make_client):
     errors = [s["error"] for s in run["spans"] if s["kind"] == "tool"]
     assert "status: one of todo, doing, done" in errors[0]
     assert "1 to 12" in errors[1]
+
+
+def test_a_call_cut_by_the_answer_limit_is_told_so(make_client):
+    """1.2.12: start_task's arguments cut at 1024 tokens came as null, and
+    "arguments must be an object" alone made the model send it again."""
+    cut = {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"function": {"name": "start_task", "arguments": None}}],
+    }
+    fake = FakeOllama(replies=[cut, say("ok")])
+    fake.done_reasons = ["length"]
+    client = make_client(fake)
+    wait_status(
+        client, client.post("/api/messages", json={"text": "make it a task"}).json()["run_id"]
+    )
+    told = fake.chats[1]["messages"][-1]
+    assert told["role"] == "tool" and "hit its length limit" in told["content"]

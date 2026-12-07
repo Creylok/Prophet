@@ -1325,3 +1325,54 @@ def test_a_chat_answer_with_numbers_no_tool_gave_goes_back_once(make_client):
     assert messages[-1]["content"] == "98 files, 3212 messages."
     assert ask("again")["status"] == "done"
     assert len(fake.chats) == 5  # 3212 came from compute: no second look
+
+
+def test_an_answer_saying_number_n_and_a_question_about_a_made_up_task_go_back(
+    make_client, monkeypatch
+):
+    """1.2.12, TestDev: "Задача запущена — номер **#125**" with no start_task call,
+    then an ask_owner question whether to wait for that task."""
+    fake = FakeOllama(
+        replies=[
+            say("Задача запущена — номер **#125**, работает в фоне."),
+            say("No task was started."),
+            call("ask_owner", question="Задача #125 уже выполняется: ждать или отменить?"),
+            say("That task does not exist: none is running."),
+        ]
+    )
+    client = make_client(fake)
+
+    async def no_work(task_id, resuming=False):
+        pass
+
+    monkeypatch.setattr(client.app.state.tasks, "_drive", no_work)
+
+    def ask(text):
+        run_id = client.post("/api/messages", json={"text": text}).json()["run_id"]
+        deadline = time.monotonic() + 5
+        while client.get(f"/api/runs/{run_id}").json()["status"] == "running":
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        return client.get(f"/api/runs/{run_id}").json()
+
+    assert ask("start it")["status"] == "done"
+    assert fake.chats[1]["messages"][-1]["content"].startswith("Your answer names task #125")
+    again = ask("start it again")
+    assert again["status"] == "done"
+    answer = fake.chats[3]["messages"][-1]
+    assert answer["role"] == "tool" and "task #125, but there is no such task" in answer["content"]
+
+
+def test_a_cancelled_step_run_ends_its_task(make_client):
+    """1.2.12, task #124: a step's run cancelled on its own left the task running for good."""
+    from prophet.tasks import STEP_CANCELLED
+
+    fake = FakeOllama(replies=["hang"])
+    client = make_client(fake)
+    task_id = client.post("/api/tasks", json={"goal": "Find early signs"}).json()["task_id"]
+    wait_for(lambda: fake.chats and client.get(f"/api/tasks/{task_id}").json()["steps"])
+    run_id = client.get(f"/api/tasks/{task_id}").json()["steps"][0]["run_id"]
+    assert client.post(f"/api/runs/{run_id}/cancel").is_success
+    task = wait_task(client, task_id)
+    assert task["status"] == "failed" and task["error"] == STEP_CANCELLED
+    assert task["steps"][0]["status"] == "cancelled"

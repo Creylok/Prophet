@@ -138,5 +138,10 @@ def test_a_local_answer_stops_where_the_context_runs_out():
     assert output_max(65536, 500) == 49152  # a short prompt: three quarters
     assert output_max(16384, 50_000) == 1024  # never less than this
     picture = [{"role": "user", "content": "look", "images": ["A" * 100_000]}]
-    assert prompt_tokens(picture) < 50
+    assert 1000 < prompt_tokens(picture) < 2000  # a picture counts as PICTURE_TOKENS
     assert prompt_tokens([{"role": "user", "content": "x" * 2000}]) > 1000
+    # 1.2.12: a picture's data as it rides to a server (base64) is not text: a
+    # chat with one picture got only 1024 tokens to answer, and start_task was cut.
+    sent = [{"role": "user", "content": "look", "_image_data": [{"data": "A" * 400_000}]}]
+    assert 1000 < prompt_tokens(sent) < 2000
+    assert output_max(131072, prompt_tokens(sent)) > 90_000

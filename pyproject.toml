@@ -1,6 +1,6 @@
 [project]
 name = "prophet"
-version = "1.2.11"
+version = "1.2.12"
 description = "Prophet: a goal-driven multi-agent system for local models"
 readme = "README.md"
 license = "Apache-2.0"

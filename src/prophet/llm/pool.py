@@ -59,15 +59,24 @@ STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=STALL, write=30.0, pool=5.0)
 OUTPUT_SHARE = 0.75
 TEXT_CHARS_PER_TOKEN = 2.0
 SCHEMA_CHARS_PER_TOKEN = 4.0
+PICTURE_TOKENS = 1500  # what one picture is guessed to take of a prompt
 OUTPUT_MARGIN = 512
 
 
 def prompt_tokens(messages: list[dict], tools: list[dict] | None = None) -> int:
-    """A guess of a prompt's tokens; pictures and Claude's thinking left out."""
-    skip = ("images", "_thinking")
+    """A guess of a prompt's tokens; Claude's thinking left out, a picture as
+    PICTURE_TOKENS (its base64 counted as text made a chat with one picture
+    look past any context, so its answers got only 1024 tokens: start_task
+    cut mid-JSON three times)."""
+    skip = ("images", "_thinking", "_image_data")
     text = [{k: v for k, v in m.items() if k not in skip} for m in messages]
     chars = len(json.dumps(text, ensure_ascii=False))
-    return int(chars / TEXT_CHARS_PER_TOKEN + len(json.dumps(tools or [])) / SCHEMA_CHARS_PER_TOKEN)
+    pictures = sum(len(m.get("_image_data") or m.get("images") or []) for m in messages)
+    return int(
+        chars / TEXT_CHARS_PER_TOKEN
+        + pictures * PICTURE_TOKENS
+        + len(json.dumps(tools or [])) / SCHEMA_CHARS_PER_TOKEN
+    )
 
 
 def output_max(num_ctx: int, prompt: int = 0) -> int:

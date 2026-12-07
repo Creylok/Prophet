@@ -8,6 +8,16 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.12
+
+- Models: a picture's data no longer counts as text in the guess of a prompt's size. A chat that held one picture looked past any context, so a local model got only 1024 tokens to answer and start_task was cut mid-arguments three times.
+- A call cut by the answer's length limit is told so (call again, think less, tighter arguments) instead of only "arguments must be an object".
+- Chat: "Задача запущена — номер #125" with no task behind it goes back to the model, as "task #125" already did; an ask_owner question about a task that does not exist or has ended is refused too.
+- Tasks: a step's run cancelled on its own (not the task) ends the task as failed with that reason, instead of leaving it running for good (task #124).
+
+Migrations: none.
+After updating: nothing more (the core only).
+
 ## 1.2.11
 
 - Development tasks: their runs no longer get the owner's general notes (lamps, remotes), only the project's memory: noise for code.
