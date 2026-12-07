@@ -10,6 +10,12 @@ renames that heading to its version.
 
 ## 1.2.10
 
+- Development tasks: the plan says how, not only what. It starts with a design (files,
+  functions and their arguments, data structures, the algorithm with what must always hold,
+  known traps), and each step's instructions give the way, the edge cases and a small example
+  to try. Every step, the review and the fixes see the design. A plan, design or way of doing
+  it given in the goal is the owner's: the planner keeps it and adds only what it leaves open.
+
 - Development tasks: their runs get short code rules instead of the chat's SQL and memory
   rules (citing query numbers, compute, search_memory), which were noise on every step.
 

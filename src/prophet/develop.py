@@ -57,6 +57,7 @@ from psycopg.types.json import Jsonb
 
 CHECK_CHARS = 1000  # a check is one command line
 CHECK_TIMEOUT = 300  # seconds a check may run, at most the owner's "Longest command"
+DESIGN_CHARS = 6000  # characters of the planner's design each step, fix and review see
 OUTPUT_SHOWN = 3000  # characters of a check's output a step, the review and the report see
 NO_MODEL = "(no model)"
 
@@ -84,16 +85,31 @@ how big an input, an exact output format, a count) is checked by a step's \
 check or by the test, on an input of that size (made under $TMPDIR by the \
 check itself), with a limit such as `timeout 10`: a requirement no check \
 measures is not met.
+
+The steps are done by a model that sees only your plan and the files, so \
+say how, not only what. First "design": the files, the functions or \
+commands with their arguments and what they return, the data structures, \
+the algorithm in a few lines with what must always hold (for example "every \
+recursive call works on a strictly smaller part"), and the traps known for \
+this kind of work. Then for each step "instructions": what to build, how, \
+step by step, the edge cases to handle (empty input, a missing last newline, \
+a very large input, other encodings), and a small example to try by hand \
+with its expected output. When the owner's goal already gives a plan, a \
+design or a way to do it, that is the owner's decision: keep it, carry its \
+details into "design" and the steps' instructions word for word where they \
+are concrete, and add only what it leaves open.
 {skills}
 Answer with JSON only, no explanations, for example:
-{{"steps": [{{"title": "short", "instructions": "what to build and how", \
-"check": "python3 rename.py --help"}}], "test": "python3 rename.py \
---dry-run samples | grep -q 'IMG_1.jpg -> 2026-01-02'"}}
+{{"design": "rename.py: main(argv) reads EXIF dates ...", "steps": \
+[{{"title": "short", "instructions": "what to build and how, edge cases, a \
+small example", "check": "python3 rename.py --help"}}], "test": "python3 \
+rename.py --dry-run samples | grep -q 'IMG_1.jpg -> 2026-01-02'"}}
 """
 
 PLAN_FINISH = (
     "Tools are no longer available. Answer only with the JSON plan in the format "
-    '{"steps": [{"title": "...", "instructions": "...", "check": "..."}], "test": "..."}, '
+    '{"design": "...", "steps": [{"title": "...", "instructions": "...", "check": "..."}], '
+    '"test": "..."}, '
     "at most {max_steps} steps, each check one read-only shell command that exits 0 when "
     "the step works (it may write only under $TMPDIR, by name); no explanations."
 )
@@ -107,7 +123,7 @@ The workspace: the folder {node}:{path}. Write and change files only there \
 
 The plan (steps in order, with their checks):
 {plan}
-
+{design}
 What the earlier steps did:
 {before}
 
@@ -146,7 +162,7 @@ The owner's goal:
 {goal}
 
 The workspace: the folder {node}:{path}.
-
+{design}
 What the steps did:
 {steps}
 
@@ -174,7 +190,7 @@ The workspace: the folder {node}:{path}. Write and change files only there \
 
 The plan (steps in order, with their checks):
 {plan}
-
+{design}
 What the steps did:
 {steps}
 
@@ -277,8 +293,9 @@ class PlanError(ValueError):
 
 
 def parse_plan(answer: str, max_steps: int) -> dict:
-    """The plan from the planner's answer: {"steps": [{title, instructions,
-    check}], "test"}. PlanError says what is wrong."""
+    """The plan from the planner's answer: {"design", "steps": [{title,
+    instructions, check}], "test"}; a plan without a design has "" there.
+    PlanError says what is wrong."""
     text = (answer or "").strip()
     if m := re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL):
         text = m.group(1)
@@ -311,7 +328,14 @@ def parse_plan(answer: str, max_steps: int) -> dict:
             }
         )
     test = data.get("test")
-    return {"steps": out, "test": _command(test, "the test") if test else out[-1]["check"]}
+    design = data.get("design")
+    if isinstance(design, (dict, list)):
+        design = json.dumps(design, ensure_ascii=False, indent=1)
+    return {
+        "steps": out,
+        "test": _command(test, "the test") if test else out[-1]["check"],
+        "design": design.strip() if isinstance(design, str) else "",
+    }
 
 
 def _command(value, what: str) -> str:
@@ -514,6 +538,15 @@ async def work(runner, task: dict) -> None:
                 (task["id"], i, s["title"], f"{s['instructions']}\n\nCheck: {s['check']}"),
             )
 
+    design = (
+        "\nThe design, from the planner (follow it; where a check shows it wrong, "
+        "do what works and say in your result what differs and why):\n"
+        + _cut(plan["design"], DESIGN_CHARS)
+        + "\n"
+        if plan["design"]
+        else ""
+    )
+
     def overview() -> str:
         return "\n".join(
             f"{i}. {s['title']} (check: {s['check']})" for i, s in enumerate(steps, start=1)
@@ -590,6 +623,7 @@ async def work(runner, task: dict) -> None:
                 title=s["title"],
                 instructions=s["instructions"],
                 check=check,
+                design=design,
             )
 
         result, out, check, old = await accept(
@@ -621,7 +655,14 @@ async def work(runner, task: dict) -> None:
         task,
         "review",
         "Review",
-        REVIEW.format(goal=task["goal"], node=node, path=path, steps=everything, checks=checked),
+        REVIEW.format(
+            goal=task["goal"],
+            node=node,
+            path=path,
+            design=design,
+            steps=everything,
+            checks=checked,
+        ),
         position=n + 1,
         also=reading,
         problem=review_problem,
@@ -636,6 +677,7 @@ async def work(runner, task: dict) -> None:
                 node=node,
                 path=path,
                 plan=overview(),
+                design=design,
                 steps=everything,
                 review=_cut(review, lim["result_chars"]),
                 check=check,
