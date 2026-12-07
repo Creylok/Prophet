@@ -198,6 +198,7 @@ ENV_REGEXES = ('#"/\\.env$"', '#"/\\.env\\.[^/]*$"', '#"\\.env$"')
 
 
 READ_OPS = "file-read* file-read-data file-read-metadata file-read-xattr"
+HEREDOC_FILES = ('#"^/private/tmp/sh-thd"', '#"^/private/var/tmp/sh-thd"')
 
 
 def _deny(paths: list[Path], envs: bool = True) -> str:
@@ -244,6 +245,9 @@ def seatbelt_profile(
         + _quote(str(tmp))
         + ') (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty")'
         + ' (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))',
+        # macOS's /bin/bash 3.2 writes a here document (<<EOF) to a file of its
+        # own in /var/tmp or /tmp whatever TMPDIR says (task #116): only those.
+        "(allow file-write* " + " ".join(f"(regex {r})" for r in HEREDOC_FILES) + ")",
     ]
     if network and pkgs:
         lines.append(f"(allow file-write* (subpath {_quote(str(pkgs))}))")
