@@ -10,6 +10,7 @@ from prophet import develop
 
 PLAN = json.dumps(
     {
+        "design": "parse.py: count(path) -> int, lines split on b'\\n'.",
         "steps": [
             {
                 "title": "Parser",
@@ -114,6 +115,8 @@ def test_a_development_task_redoes_a_step_until_its_check_passes(make_client):
     step = fake.chats[1]
     assert {"write_file", "edit_file", "run_command", "read_file"} <= tool_names(step)
     assert "start_task" not in tool_names(step)
+    # Every step sees the planner's design.
+    assert "count(path) -> int" in step["messages"][-1]["content"]
     # Code work gets the code rules, not the SQL and memory rules of the chat.
     rules = step["messages"][0]["content"]
     assert "working on code" in rules and "query number" not in rules
@@ -267,6 +270,8 @@ def test_a_plan_is_steps_with_checks():
     assert plan["test"] == "python3 parse.py sample.txt | grep -q 3"
     no_test = json.dumps({"steps": [{"title": "a", "instructions": "b", "check": "true"}]})
     assert develop.parse_plan(no_test, 8)["test"] == "true"
+    assert plan["design"].startswith("parse.py: count(path)")
+    assert develop.parse_plan(no_test, 8)["design"] == ""
     for bad, error in [
         ("no json", "not JSON"),
         ('{"steps": []}', 'no "steps"'),
@@ -290,3 +295,8 @@ def test_as_task_with_a_goal_that_names_development_is_development(make_client):
     task = wait_task(client, r.json()["task_id"])
     assert task["kind"] == "development" and task["status"] == "done", task
     assert [c[2] for c in tasks.commands.ran] == ["true", "true"]
+
+
+def test_the_planner_says_how_and_keeps_the_owners_own_plan():
+    assert '"design"' in develop.PLAN and "edge cases" in develop.PLAN
+    assert "the owner's decision: keep it" in develop.PLAN
