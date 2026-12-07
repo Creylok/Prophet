@@ -189,6 +189,26 @@ def test_a_cut_off_answer_is_asked_again(make_client):
     assert fake.chats[0].get("tools") and not fake.chats[1].get("tools")
 
 
+def test_a_cut_answer_while_writing_files_keeps_the_tools(make_client):
+    """Task #114: the fix step thought until its answer was cut, and the call
+    after it had no tools, so it only described the edit it never made."""
+    cut = {"role": "assistant", "content": "Let me think about the middle snake"}
+    fake = FakeOllama(
+        replies=[
+            call("write_file", node="mac", path="/w/d.py", text="x"),
+            cut,
+            say("Done."),
+        ]
+    )
+    fake.done_reasons = ["stop", "length"]
+    client = make_client(fake)
+    run = wait_status(client, client.post("/api/messages", json={"text": "x"}).json()["run_id"])
+    assert run["status"] == "done"
+    said = fake.chats[2]["messages"][-1]["content"]
+    assert "one small change at a time with edit_file" in said
+    assert "edit_file" in {t["function"]["name"] for t in fake.chats[2]["tools"]}
+
+
 def test_a_command_output_is_cut_to_its_share_keeping_more_of_the_end():
     output = "start\n" + "x" * 50_000 + "\nTraceback: NameError"
     tool = {
