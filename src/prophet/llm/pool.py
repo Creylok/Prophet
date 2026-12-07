@@ -51,12 +51,30 @@ TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=30.0, pool=5.0)
 # a row gave nothing, and a good one took 43,600 tokens (8 min) of a 64k context.
 STALL = 300.0
 STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=STALL, write=30.0, pool=5.0)
+# The answer also stops where the context runs out (1.2.5, task #114): a long
+# prompt and three quarters of the context for the answer do not both fit, and
+# a server that shifts the context would drop the prompt's start mid-answer.
+# The prompt's tokens are guessed from its characters, on the high side for
+# text (Russian, code) and nearer the truth for the tools' English schemas.
 OUTPUT_SHARE = 0.75
+TEXT_CHARS_PER_TOKEN = 2.0
+SCHEMA_CHARS_PER_TOKEN = 4.0
+OUTPUT_MARGIN = 512
 
 
-def output_max(num_ctx: int) -> int:
-    """Tokens one answer of a local model may take."""
-    return max(1024, int(num_ctx * OUTPUT_SHARE))
+def prompt_tokens(messages: list[dict], tools: list[dict] | None = None) -> int:
+    """A guess of a prompt's tokens; pictures and Claude's thinking left out."""
+    skip = ("images", "_thinking")
+    text = [{k: v for k, v in m.items() if k not in skip} for m in messages]
+    chars = len(json.dumps(text, ensure_ascii=False))
+    return int(chars / TEXT_CHARS_PER_TOKEN + len(json.dumps(tools or [])) / SCHEMA_CHARS_PER_TOKEN)
+
+
+def output_max(num_ctx: int, prompt: int = 0) -> int:
+    """Tokens one answer of a local model may take: three quarters of the
+    context, and no more than the prompt (`prompt` tokens) leaves."""
+    left = num_ctx - prompt - OUTPUT_MARGIN
+    return max(1024, min(int(num_ctx * OUTPUT_SHARE), left))
 
 
 ANTHROPIC_VERSION = "2023-06-01"
@@ -861,7 +879,9 @@ class LLMPool:
                                 "model": model,
                                 "messages": to_openai(messages),
                                 "stream": False,
-                                "max_tokens": output_max(node.num_ctx),
+                                "max_tokens": output_max(
+                                    node.num_ctx, prompt_tokens(messages, tools)
+                                ),
                             }
                             if tools:
                                 body["tools"] = tools
@@ -883,7 +903,9 @@ class LLMPool:
                                     "stream": False,
                                     "options": {
                                         "num_ctx": node.num_ctx,
-                                        "num_predict": output_max(node.num_ctx),
+                                        "num_predict": output_max(
+                                            node.num_ctx, prompt_tokens(messages, tools)
+                                        ),
                                     },
                                 },
                                 on_text,

@@ -50,6 +50,7 @@ from prophet import (
     questions,
     toolsets,
 )
+from prophet.folders import WRITE_TOOLS
 from prophet.llm.pool import LLMError, LLMPool, NoNodeAvailable
 from prophet.tools import BUILTIN, PLAN, Tool, ToolError, plan_text, validate
 from prophet_node.clickhouse import MAX_BATCH, split_sql
@@ -147,6 +148,15 @@ CUT_ANSWER = (
     "Your answer was cut off: it ran out of room. Write it again, whole and shorter: only "
     "the main points, with their evidence (query numbers, quotes and places). Do not "
     "continue from where it stopped; this call has no tools."
+)
+
+# Given instead of CUT_ANSWER when the run can write files: the cut answer was
+# usually long thinking before an edit, so the tools stay and the model is told
+# to think less and change the files in small steps.
+CUT_EDIT = (
+    "Your answer was cut off: it ran out of room, and nothing was changed. Think less "
+    "before acting: make one small change at a time with edit_file (not a whole file at "
+    "once), then run it to check. Do not continue from where it stopped."
 )
 
 # Given to the model after an answer that names a task that does not exist,
@@ -1502,7 +1512,14 @@ class AgentRunner:
                 return
 
             cut = result.done_reason == "length"
-            rewrite = cut and not calls
+            # A run that writes files keeps its tools after a cut: its answer is an
+            # edit, and a rewrite without tools only says what it would have done.
+            # The owner's chat always has the write tools, so there it counts only
+            # once the run has written something.
+            edits = cut and any(name in tools for name in WRITE_TOOLS)
+            if edits and state.get("chat"):
+                edits = bool(toolsets.called(messages)[0] & set(WRITE_TOOLS))
+            rewrite = cut and not calls and not edits
             if not calls and (cut or not (reply["content"] or "").strip()):
                 # An empty or cut-off answer is not an answer: ask once more, then give up.
                 empty += 1
@@ -1524,7 +1541,8 @@ class AgentRunner:
                 # A full context leaves the model no room to think and answer: the
                 # next call gets half the history, so the answer fits.
                 room = EMPTY_ROOM
-                messages.append({"role": "user", "content": CUT_ANSWER if cut else EMPTY_ANSWER})
+                said = (CUT_EDIT if edits else CUT_ANSWER) if cut else EMPTY_ANSWER
+                messages.append({"role": "user", "content": said})
                 await self._save(run_id, messages, step)
                 continue
             room = 1.0

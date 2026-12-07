@@ -15,7 +15,9 @@ is fixed here, in code; the models fill it in:
             node's sandbox, without a card. When it fails, the step is done
             again with the check's output, at most "Redos after the step
             judge" times; a check that still fails is kept as failed, and the
-            next steps go on;
+            next steps go on. A step that shows its check is broken ("Check
+            broken:") gets the planner (role dev_plan) to look at the check
+            once; a corrected one is run at once and replaces it;
 3. test:    the code runs the whole work's test the same way;
 4. review:  one run (the role Review) reads the changed files against the goal
             and the checks' outputs, and may run read-only commands; it ends
@@ -76,7 +78,12 @@ $TMPDIR is writable, a private folder that is emptied after: write test \
 output there by its name ("$TMPDIR/out.html", \
 d=$(mktemp -d "$TMPDIR/c.XXXXXX"); a bare `mktemp` may pick a folder the \
 check cannot write). Give one test too: a \
-command that checks the whole work at the end, the same way.
+command that checks the whole work at the end, the same way. Every \
+requirement of the goal that can be measured (how fast, how much memory, \
+how big an input, an exact output format, a count) is checked by a step's \
+check or by the test, on an input of that size (made under $TMPDIR by the \
+check itself), with a limit such as `timeout 10`: a requirement no check \
+measures is not met.
 {skills}
 Answer with JSON only, no explanations, for example:
 {{"steps": [{{"title": "short", "instructions": "what to build and how", \
@@ -113,8 +120,9 @@ yourself first, and run what you write: fix what fails before you answer. \
 Keep the earlier steps working. The check is fixed by the plan: if it fails \
 for a reason in the check itself or its sandbox and not in your files (your \
 code works when you run it another way), do not try to get around the \
-sandbox; stop and say so in your answer, with what shows it. End with an \
-answer starting with the word "Result": what you made or changed (files), \
+sandbox; stop and say so in your answer, with what shows it, in a line \
+starting with "Check broken:" (the planner then looks at the check). End \
+with an answer starting with the word "Result": what you made or changed (files), \
 how it is run, and the check's last output."""
 
 REDO = """
@@ -124,7 +132,8 @@ The code ran the check after your work and it failed (exit {code}):
 {output}
 Fix it: find the cause, change the files, run the check yourself until it \
 passes. If the cause is in the check itself and not in your files, say so \
-with what shows it, and stop. Try {attempt} of {attempts}."""
+with what shows it, in a line starting with "Check broken:", and stop. Try \
+{attempt} of {attempts}."""
 
 STEP_FINISH = (
     "Tools are no longer available. From what was done above, write the result of this "
@@ -177,11 +186,40 @@ changed; leave what is only "Not checked". Keep every step's check \
 passing. When you are done, the code runs the test of the whole work, \
 read-only (only $TMPDIR is writable there): `{check}`. It must exit 0. Run \
 it yourself first. The test is fixed by the plan: if it fails for a reason \
-in the test itself and not in your files, say so with what shows it, and \
-stop. End with an answer starting with the word "Result": each problem, \
-fixed (how) or not (why), and the test's last output."""
+in the test itself and not in your files, say so with what shows it, in a \
+line starting with "Check broken:", and stop. End with an answer starting \
+with the word "Result": each problem, fixed (how) or not (why), and the \
+test's last output."""
 
 FIX_TITLE = "Fixes from the review"
+
+RECHECK = """\
+The owner's goal:
+{goal}
+
+The workspace: the folder {node}:{path}.
+
+You made the plan. {what} is this check: `{check}`
+It runs in the workspace read-only, in the node's sandbox: it must not write \
+files in the workspace, need the network or wait for input; only $TMPDIR is \
+writable, by name (d=$(mktemp -d "$TMPDIR/c.XXXXXX")).
+
+After the work, the code ran it and it failed (exit {code}):
+{output}
+
+The step that did the work says the cause is in the check, not in its files:
+{result}
+
+Look at the files and run read-only commands (run_command with path {path}) \
+to see who is right. If the check is wrong, give a corrected one that proves \
+the same thing, no weaker (the same requirement, the same sizes and limits). \
+If the check is right, give it unchanged. Answer with JSON only: \
+{{"check": "the command"}}"""
+
+RECHECK_FINISH = (
+    "Tools are no longer available. Answer only with JSON: "
+    '{"check": "one read-only shell command that exits 0 when the work is right"}.'
+)
 
 REPORT = """\
 The owner's goal:
@@ -214,6 +252,24 @@ def needs_fix(review: str) -> bool:
     """The reviewer's last verdict line asks for a change of the files."""
     verdicts = re.findall(r"verdict\W*(fix|done)", review or "", re.I)
     return bool(verdicts) and verdicts[-1].lower() == "fix"
+
+
+def check_broken(result: str) -> bool:
+    """The step's answer says its check, not its work, is wrong (STEP, REDO, FIX)."""
+    return bool(re.search(r"check broken\s*:", result or "", re.I))
+
+
+def parse_check(answer: str) -> str | None:
+    """The command of the planner's {"check": ...} answer, or None."""
+    text = (answer or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+        return _command(data.get("check"), "the check")
+    except (ValueError, AttributeError):  # PlanError is a ValueError
+        return None
 
 
 class PlanError(ValueError):
@@ -348,6 +404,61 @@ async def run_check(runner, task: dict, title: str, command: str) -> dict:
     return {"error": error} if error else out
 
 
+async def recheck(runner, task: dict, what: str, check: str, out: dict, result: str) -> str | None:
+    """The planner (role dev_plan) looks at a check the step says is broken;
+    its corrected command, or None when it keeps the check or gives none.
+    A run of its own (traced), not a step of the task."""
+    from prophet.commands import NAME as RUN_COMMAND
+    from prophet.folders import READ_TOOLS
+    from prophet.tasks import NO_TASKS, _cut
+
+    ws = workspace(task)
+    lim = task.get("limits") or {}
+    prompt = RECHECK.format(
+        goal=task["goal"],
+        node=ws["node"],
+        path=ws["path"],
+        what=what,
+        check=check,
+        code=out.get("exit_code"),
+        output=shown(out),
+        result=_cut(result, lim.get("result_chars", 4000)),
+    )
+    system = await runner.runner.system_prompt(task["project_id"])
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+    key = runner._key(task, f"recheck:{what}")
+    run_id = await runner._saved_run(task, key) or await runner.runner.start(
+        task["conversation_id"],
+        messages,
+        exclude=NO_TASKS,
+        also=(*READ_TOOLS, RUN_COMMAND),
+        project_id=task["project_id"],
+        max_steps=lim.get("plan_steps"),
+        role="dev_plan",
+        label=f"check: {what}"[:80],
+        step_key=key,
+    )
+    _, answer = await runner._await_run(run_id)
+    new = parse_check(answer)
+    if new is None and answer:  # out of steps or not JSON: once more, without tools
+        history = await runner._messages(run_id)
+        history.append({"role": "user", "content": RECHECK_FINISH})
+        again = await runner._saved_run(task, f"{key}:finish") or await runner.runner.start(
+            task["conversation_id"],
+            history,
+            use_tools=False,
+            exclude=NO_TASKS,
+            project_id=task["project_id"],
+            question=1,
+            role="dev_plan",
+            label=f"check: {what}"[:80],
+            step_key=f"{key}:finish",
+        )
+        _, answer = await runner._await_run(again)
+        new = parse_check(answer)
+    return new if new and new != check else None
+
+
 async def work(runner, task: dict) -> None:
     """Run a Development task (`runner` is the TaskRunner)."""
     from prophet.commands import NAME as RUN_COMMAND
@@ -402,9 +513,11 @@ async def work(runner, task: dict) -> None:
                 " ON CONFLICT (task_id, position) DO NOTHING",  # a resumed task has them
                 (task["id"], i, s["title"], f"{s['instructions']}\n\nCheck: {s['check']}"),
             )
-    overview = "\n".join(
-        f"{i}. {s['title']} (check: {s['check']})" for i, s in enumerate(steps, start=1)
-    )
+
+    def overview() -> str:
+        return "\n".join(
+            f"{i}. {s['title']} (check: {s['check']})" for i, s in enumerate(steps, start=1)
+        )
 
     def step_problem(status: str, answer: str | None) -> str | None:
         if stub(answer) or "result" not in (answer or "").lower():
@@ -414,45 +527,84 @@ async def work(runner, task: dict) -> None:
     done: list[str] = []  # each step's result, cut
     checks: list[str] = []  # each check as the code ran it
     attempts = lim["judge_redos"] + 1
-    for k, s in enumerate(steps, start=1):
-        before = "\n\n".join(done) or "(this is the first step)"
-        prompt = STEP.format(
-            goal=task["goal"],
-            node=node,
-            path=path,
-            plan=overview,
-            before=before,
-            k=k,
-            n=n,
-            title=s["title"],
-            instructions=s["instructions"],
-            check=s["check"],
-        )
-        result, out = "", {}
+
+    async def accept(title, position, instructions, build, check, what, check_title):
+        """Run a step until `check` passes, at most `attempts` times (the
+        check's output goes back to it). When the step says the check itself
+        is broken, the planner looks at it once and may give a corrected one,
+        run at once (task #114: `seq 30>s` in a read-only check). Returns the
+        step's answer, the check's last result, the check, and the old check
+        when it was replaced."""
+        prompt, result, out, old = build(check), "", {}, None
         for attempt in range(1, attempts + 1):
             result = await runner._step(
                 task,
                 "check",
-                s["title"],
+                title,
                 prompt,
-                position=k,
-                instructions=s["instructions"],
+                position=position,
+                instructions=instructions,
                 also=(*READ_TOOLS, *WRITE_TOOLS, RUN_COMMAND),
                 problem=step_problem,
                 finish=STEP_FINISH,
                 role="dev_step",
             )
-            out = await run_check(runner, task, s["title"], s["check"])
+            out = await run_check(runner, task, check_title, check)
             if passed(out) or out.get("error"):
                 break
+            if old is None and check_broken(result):
+                new = await recheck(runner, task, what, check, out, result)
+                if new:
+                    old, check = check, new
+                    out = await run_check(runner, task, check_title, check)
+                    if passed(out) or out.get("error"):
+                        break
             if attempt < attempts:
-                prompt = prompt.split("\n\n---\nThe code ran the check", 1)[0] + REDO.format(
+                prompt = build(check) + REDO.format(
                     code=out.get("exit_code"),
                     output=shown(out),
                     attempt=attempt + 1,
                     attempts=attempts,
                 )
-        line = f"Step {k} check `{s['check']}`: {shown(out)}"
+        return result, out, check, old
+
+    def replaced(old: str | None) -> str:
+        return (
+            f" (the planner replaced the check `{old}`, which the step showed broken)"
+            if old
+            else ""
+        )
+
+    for k, s in enumerate(steps, start=1):
+        before = "\n\n".join(done) or "(this is the first step)"
+
+        def build(check: str, k=k, s=s, before=before) -> str:
+            return STEP.format(
+                goal=task["goal"],
+                node=node,
+                path=path,
+                plan=overview(),
+                before=before,
+                k=k,
+                n=n,
+                title=s["title"],
+                instructions=s["instructions"],
+                check=check,
+            )
+
+        result, out, check, old = await accept(
+            s["title"], k, s["instructions"], build, s["check"], f"step {k}", s["title"]
+        )
+        if old:
+            s["check"] = check
+            if plan["test"] == old:  # a plan without a test tests with the last check
+                plan["test"] = check
+            async with runner.db.connection() as conn:
+                await conn.execute(
+                    "UPDATE task_steps SET instructions = %s WHERE task_id = %s AND position = %s",
+                    (f"{s['instructions']}\n\nCheck: {check}", task["id"], k),
+                )
+        line = f"Step {k} check `{s['check']}`{replaced(old)}: {shown(out)}"
         checks.append(line)
         if not passed(out):
             await runner._set_step(task["id"], k, "failed", f"{result}\n\nCheck: {shown(out)}")
@@ -478,40 +630,29 @@ async def work(runner, task: dict) -> None:
     fixes, last = "", n + 2
     if needs_fix(review):
         # One round of fixes from the review, accepted by the test of the whole work.
-        prompt = FIX.format(
-            goal=task["goal"],
-            node=node,
-            path=path,
-            plan=overview,
-            steps=everything,
-            review=_cut(review, lim["result_chars"]),
-            check=plan["test"],
-        )
-        result, out = "", {}
-        for attempt in range(1, attempts + 1):
-            result = await runner._step(
-                task,
-                "check",
-                FIX_TITLE,
-                prompt,
-                position=n + 2,
-                instructions="What the review found, fixed; then the test of the whole work.",
-                also=(*READ_TOOLS, *WRITE_TOOLS, RUN_COMMAND),
-                problem=step_problem,
-                finish=STEP_FINISH,
-                role="dev_step",
+        def build_fix(check: str) -> str:
+            return FIX.format(
+                goal=task["goal"],
+                node=node,
+                path=path,
+                plan=overview(),
+                steps=everything,
+                review=_cut(review, lim["result_chars"]),
+                check=check,
             )
-            out = await run_check(runner, task, "the whole work, after the fixes", plan["test"])
-            if passed(out) or out.get("error"):
-                break
-            if attempt < attempts:
-                prompt = prompt.split("\n\n---\nThe code ran the check", 1)[0] + REDO.format(
-                    code=out.get("exit_code"),
-                    output=shown(out),
-                    attempt=attempt + 1,
-                    attempts=attempts,
-                )
-        line = f"Test of the whole work after the fixes `{plan['test']}`: {shown(out)}"
+
+        result, out, plan["test"], old = await accept(
+            FIX_TITLE,
+            n + 2,
+            "What the review found, fixed; then the test of the whole work.",
+            build_fix,
+            plan["test"],
+            "the test of the whole work",
+            "the whole work, after the fixes",
+        )
+        line = (
+            f"Test of the whole work after the fixes `{plan['test']}`{replaced(old)}: {shown(out)}"
+        )
         checks.append(line)
         if not passed(out):
             await runner._set_step(task["id"], n + 2, "failed", f"{result}\n\nCheck: {shown(out)}")
