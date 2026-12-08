@@ -464,6 +464,18 @@ def chat_unbacked(answer: str, messages: list[dict]) -> list[str]:
     return unbacked(_A_YEAR.sub(" ", answer or ""), sources)
 
 
+def unbacked_alone(answer: str, messages: list[dict]) -> list[str]:
+    """Result numbers in a chat answer that neither the owner's messages nor the
+    system prompt have, for an answer that called no tool: its numbers have no
+    other source. Years are left alone; earlier tool outputs of the chat count."""
+    sources = [
+        c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
+        for m in messages
+        if m.get("role") in ("tool", "user", "system") and (c := m.get("content"))
+    ]
+    return unbacked(_A_YEAR.sub(" ", answer or ""), sources)
+
+
 # ---- SQL traps --------------------------------------------------------------
 
 _SQL_NOISE = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'", re.S)

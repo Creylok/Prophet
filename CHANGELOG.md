@@ -8,6 +8,10 @@ renames that heading to its version.
 
 ## Unreleased
 
+- Chat: an answer that cites a query (query #94, запрос #95) that no run of this chat made, and that neither the owner nor a tool's output named, goes back to the model once: call the source's query tool and answer from its result, or say there is no result yet. An answer with three or more result numbers and no tool call at all goes back once too (a project chat gave a whole made-up overview of bank statements, "queries #94–#99" included, with no call).
+
+Migrations: none.
+
 ## 1.2.13
 
 - Skills: two standard role skills for Development steps and fixes. developer: learn the machine first (system, tool versions), keep the logic apart from the interface so tests run without it, code in files and not in printf / -c one-liners, one change and one run at a time, fix one broken line in place. debugger: the smallest failing input, read the error and stack before changing anything, no output at all means a loop or a wait, print values in between with flush, one hypothesis at a time. Role skills can now have the task kind Development.
