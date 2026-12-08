@@ -23,7 +23,7 @@ the code cites them as `Prophet_v2#NNN`; a bare `#NNN` is an issue or PR here.
    `NNNN_name.sql`; `prophet migrate` refuses an edited one. No schema
    statements outside `src/prophet/migrations/`. The first file,
    `0090_baseline.sql`, is the schema of 1.0.0 (the migrations before it are in
-   Prophet_v2); the next one is `0092`.
+   Prophet_v2); the next one is `0093`.
 5. **Every model call and tool call is traced** (`trace_spans`). Nothing
    an agent does may bypass the trace.
 6. **Model output never acts on its own.** A model chooses among fixed

@@ -8,6 +8,13 @@ renames that heading to its version.
 
 ## Unreleased
 
+## 1.2.13
+
+- Skills: two standard role skills for Development steps and fixes. developer: learn the machine first (system, tool versions), keep the logic apart from the interface so tests run without it, code in files and not in printf / -c one-liners, one change and one run at a time, fix one broken line in place. debugger: the smallest failing input, read the error and stack before changing anything, no output at all means a loop or a wait, print values in between with flush, one hypothesis at a time. Role skills can now have the task kind Development.
+
+Migrations: 0092 (a skill's task kind may be development).
+After updating: Skills → Add standard skills, to get developer and debugger.
+
 ## 1.2.12
 
 - Models: a picture's data no longer counts as text in the guess of a prompt's size. A chat that held one picture looked past any context, so a local model got only 1024 tokens to answer and start_task was cut mid-arguments three times.

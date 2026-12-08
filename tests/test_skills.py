@@ -1,5 +1,6 @@
 """Skills: method in the prompt, from general to specific; versioned; never a permission."""
 
+import asyncio
 import json
 
 from fake_ollama import FakeOllama, call, say
@@ -322,7 +323,7 @@ def test_a_step_that_needs_two_fields_gets_both_branches(make_client):
 def test_standard_skills_are_added_by_name_and_never_overwrite(make_client):
     client = make_client(FakeOllama())
     shipped = {s["name"]: s for s in skills.standard()}
-    assert "game-player" not in shipped and len(shipped) == 21
+    assert "game-player" not in shipped and len(shipped) == 23
     assert all(len(s["body"]) <= skills.BODY_LIMIT for s in shipped.values())
     # Universal: nothing about one company, one field or one machine.
     text = " ".join(s["body"] + s["summary"] for s in shipped.values()).lower()
@@ -347,6 +348,17 @@ def test_standard_skills_are_added_by_name_and_never_overwrite(make_client):
     )
     assert now["postgres-sql"]["source_kind"] == "postgres"
     assert client.post("/api/skills/standard").json()["added"] == []
+
+    # 1.2.12+: Development steps (kind check) get developer and debugger, other kinds do not.
+    assert now["developer"]["task_kind"] == now["debugger"]["task_kind"] == "development"
+
+    async def step_skills(task_kind):
+        async with client.app.state.tasks.db.connection() as conn:
+            got = await skills.for_step(conn, "check", None, task_kind=task_kind)
+        return {s["name"] for s in got}
+
+    assert {"developer", "debugger"} <= asyncio.run(step_skills("development"))
+    assert not {"developer", "debugger"} & asyncio.run(step_skills("analysis"))
 
     # A task kind is only for role skills.
     bad = client.put(f"/api/skills/{now['researcher']['id']}", json={"task_kind": "general"})
