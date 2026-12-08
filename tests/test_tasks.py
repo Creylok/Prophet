@@ -1376,3 +1376,53 @@ def test_a_cancelled_step_run_ends_its_task(make_client):
     task = wait_task(client, task_id)
     assert task["status"] == "failed" and task["error"] == STEP_CANCELLED
     assert task["steps"][0]["status"] == "cancelled"
+
+
+def test_a_chat_answer_citing_a_query_no_run_made_goes_back_once(make_client):
+    # 1.2.13: a project chat answered with "query #94".."#99" and made no call at all.
+    fake = FakeOllama(
+        replies=[
+            say("Coverage (query #94): 635 rows."),
+            say("I have no result yet: the data was not queried."),
+        ]
+    )
+    client = make_client(fake)
+    run_id = client.post("/api/messages", json={"text": "overview"}).json()["run_id"]
+    wait_status(client, run_id, ("done",))
+    sent = fake.chats[1]["messages"][-1]["content"]
+    assert sent.startswith("Checked in code: your answer cites query #94")
+    assert "this answer ran none" in sent
+    assert client.get("/api/messages").json()[-1]["content"].startswith("I have no result")
+    assert len(fake.chats) == 2  # once
+
+
+def test_a_query_the_owner_names_may_be_cited(make_client):
+    fake = FakeOllama(replies=[say("Query #12 was the coverage query.")])
+    client = make_client(fake)
+    run_id = client.post("/api/messages", json={"text": "what was query #12?"}).json()["run_id"]
+    wait_status(client, run_id, ("done",))
+    assert len(fake.chats) == 1
+
+
+def test_an_answer_with_numbers_and_no_tool_call_goes_back_once(make_client):
+    fake = FakeOllama(
+        replies=[
+            say("September 3 789.10, October 4 183.53, November 3 973.93."),
+            say("I have not queried anything yet."),
+        ]
+    )
+    client = make_client(fake)
+    run_id = client.post("/api/messages", json={"text": "spending by month"}).json()["run_id"]
+    wait_status(client, run_id, ("done",))
+    sent = fake.chats[1]["messages"][-1]["content"]
+    assert sent.startswith("Checked in code: you called no tool in this answer")
+    assert "3 789.10" in sent and "4 183.53" in sent
+    assert len(fake.chats) == 2
+
+
+def test_an_answer_with_few_numbers_and_no_tool_call_stays(make_client):
+    fake = FakeOllama(replies=[say("Python 3.12 came out in 2023; about 1500 changes.")])
+    client = make_client(fake)
+    run_id = client.post("/api/messages", json={"text": "python?"}).json()["run_id"]
+    wait_status(client, run_id, ("done",))
+    assert len(fake.chats) == 1

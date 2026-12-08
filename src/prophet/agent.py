@@ -219,6 +219,32 @@ UNBACKED = (
     'the answer above".'
 )
 
+# Given to the model after a chat answer that cites a query no run of this chat
+# made (1.2.13: a project chat cited "query #94"-"#99" for bank statements with no
+# tool call at all; #94 was a DESCRIBE of another source from October).
+NO_SUCH_QUERY = (
+    "Checked in code: your answer cites query #{n}, but no query #{n} was run in this "
+    "chat{made}. A number about the owner's data comes only from a query you run: call "
+    "the source's query tool now (open_tools opens the group data if it is closed) and "
+    "answer from its result, citing the number it returns. If you cannot query the data, "
+    "tell the owner plainly that you have no result yet. The owner sees only your next "
+    "answer: write it whole."
+)
+# "query #12", "(query #12)", "запрос #95", "запросом № 7", "queries #94–#99".
+QUERY_NUMBER = re.compile(r"(?:\bquer(?:y|ies)|запрос\w*)[\s*_`(]*(?:#|№)\s*(\d+)", re.IGNORECASE)
+
+# Given to the model after a chat answer full of result numbers when it called no
+# tool at all: the numbers can only be made up (the same 1.2.13 chat).
+NO_TOOL_NUMBERS = (
+    "Checked in code: you called no tool in this answer, yet it gives {numbers}. Numbers "
+    "about the owner's data, files or sources come only from a tool's result: call the "
+    "tool now (a source's query tool, read_file, compute; open_tools opens a closed "
+    "group) and answer from what it returns. If these numbers are general knowledge and "
+    "not about the owner's data, answer again unchanged. The owner sees only your next "
+    "answer: write it whole."
+)
+NO_TOOL_NUMBERS_MIN = 3  # result numbers in an answer with no tool call that send it back
+
 # Given to the model after an answer that ends work on a program it changed and
 # never ran since: the owner would find its first error himself.
 NOT_RUN = (
@@ -1339,6 +1365,7 @@ class AgentRunner:
         rewrite = False  # the last answer was cut off: the next call writes it again
         named_checked = False  # an answer naming a task that does not exist is sent back once
         numbers_checked = False  # so is a chat answer with numbers no tool gave
+        cited_checked = False  # and one citing a query no run of this chat made
         run_checked = False  # and an answer after a program was changed and never run
         question = state.get("question")  # the message the run answers; never cut
         failures: dict[str, int] = {}  # the same call failing the same way, counted
@@ -1660,7 +1687,32 @@ class AgentRunner:
                     await self._save(run_id, messages, step)
                     continue
 
+            if not calls and not cited_checked and "start_task" in tools:
+                foreign = await self._foreign_query(
+                    run_id, run["conversation_id"], reply["content"], messages[:-1]
+                )
+                if foreign is not None:
+                    cited_checked = True
+                    n, made = foreign
+                    made = f" (this answer ran {made})" if made else " (this answer ran none)"
+                    messages.append(
+                        {"role": "user", "content": NO_SUCH_QUERY.format(n=n, made=made)}
+                    )
+                    await self._save(run_id, messages, step)
+                    continue
+
             if not calls and not numbers_checked and "start_task" in tools:
+                mine = messages[(question or 0) + 1 : -1]  # what this run did after the question
+                if not any(m.get("role") == "tool" for m in mine):
+                    found = audit.unbacked_alone(reply["content"], messages[:-1])
+                    if len(found) >= NO_TOOL_NUMBERS_MIN:
+                        numbers_checked = True
+                        shown = ", ".join(found[:8])
+                        messages.append(
+                            {"role": "user", "content": NO_TOOL_NUMBERS.format(numbers=shown)}
+                        )
+                        await self._save(run_id, messages, step)
+                        continue
                 found = audit.chat_unbacked(reply["content"], messages[:-1])
                 if found:
                     numbers_checked = True
@@ -1682,6 +1734,45 @@ class AgentRunner:
             if not calls:
                 await self._answer(run_id, reply["content"])
                 return
+
+    async def _foreign_query(
+        self, run_id: int, conversation_id: int, text: str, messages: list[dict]
+    ) -> tuple[int, str] | None:
+        """The first query the text cites that no run of this chat made, with the
+        queries this run made ("#3, #4"), if any. A query the owner, a tool's
+        output or the prompt names (a task's report, search_past) is known too."""
+        given = "\n".join(
+            c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
+            for m in messages
+            if m.get("role") in ("tool", "user", "system") and (c := m.get("content"))
+        )
+        numbers = sorted(
+            {
+                int(n)
+                for n in QUERY_NUMBER.findall(text or "")
+                if len(n) < 10 and not re.search(rf"(?:#|query_id\W{{1,3}}){n}(?!\d)", given)
+            }
+        )
+        if not numbers:
+            return None
+        async with self.db.connection() as conn:
+            found = await (
+                await conn.execute(
+                    "SELECT q.id FROM queries q JOIN runs r ON r.id = q.run_id"
+                    " WHERE q.id = ANY(%s) AND r.conversation_id = %s",
+                    (numbers, conversation_id),
+                )
+            ).fetchall()
+            made = await (
+                await conn.execute(
+                    "SELECT id FROM queries WHERE run_id = %s ORDER BY id", (run_id,)
+                )
+            ).fetchall()
+        known = {r["id"] for r in found}
+        missing = next((n for n in numbers if n not in known), None)
+        if missing is None:
+            return None
+        return missing, ", ".join(f"#{r['id']}" for r in made[-10:])
 
     async def _missing_task(self, text: str) -> tuple[int, str | None] | None:
         """The first task the text names wrongly, if any: (number, None) for a
